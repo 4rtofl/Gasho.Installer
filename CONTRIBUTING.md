@@ -29,8 +29,6 @@ Gasho.Installer を貢献の流れに乗せるには、組織 4rtofl の管理�
 2. Actions の secret の `TRIAGE_APP_PRIVATE_KEY`（Gasho Triage の秘密鍵）を、Gasho.Installer に置く。`sub-pr-auto-merge.yml` と `epic-notify.yml` が使う
 3. 1 と 2 のあとで、main のルールセットの必須のチェックに `epic-approved`（出どころは Gasho Triage の App）を足す
 
-`chusai.yml` が使う secret（`CHUSAI_ANTHROPIC_API_KEY`・`CHUSAI_APP_ID`・`CHUSAI_APP_PRIVATE_KEY`）は、Gasho.Senju にも置かれていないので、組織の secret です。組織の secret を選んだリポジトリにだけ見せているときは、そこにも Gasho.Installer を足します。
-
 ## 手元で確かめる
 
 まだありません。コードと CI を足す sub-issue で書きます。
