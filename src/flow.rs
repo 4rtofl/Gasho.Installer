@@ -55,15 +55,15 @@ pub enum Screen {
     /// 0: the logo and 「インストールする」.
     Title,
     Step(Step),
-    /// After 「完了」.
-    Done,
+    /// After 「完了」: the table of the machines ([`crate::dashboard`]).
+    Dashboard,
 }
 
 impl Screen {
-    /// What a run opens on: the title until 「完了」 of step 4 has been pressed once.
+    /// What a run opens on: the title until 「完了」 of step 4 has been pressed once, the dashboard after.
     pub fn first(saved: &Saved) -> Screen {
         if saved.first_run_done {
-            Screen::Done
+            Screen::Dashboard
         } else {
             Screen::Title
         }
@@ -82,7 +82,7 @@ pub enum Work {
 }
 
 impl Work {
-    fn is_done(&self) -> bool {
+    pub(crate) fn is_done(&self) -> bool {
         matches!(self, Work::Done(_))
     }
 }
@@ -170,7 +170,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn new(tone: Tone, text: impl Into<String>) -> Line {
+    pub(crate) fn new(tone: Tone, text: impl Into<String>) -> Line {
         Line {
             tone,
             text: text.into(),
@@ -292,7 +292,7 @@ fn unavailable(why: &str) -> (Action, Vec<Line>) {
 }
 
 /// The macOS settings Senju needs, which only the person at the Mac can give.
-fn mac_permissions(name: &str) -> Line {
+pub(crate) fn mac_permissions(name: &str) -> Line {
     Line::new(
         Tone::Warning,
         format!("{name} で、画面収録とアクセシビリティを許可してください"),
@@ -332,6 +332,16 @@ impl Flow {
     /// The machine gasho-hub went on, once it is in.
     pub fn hub(&self) -> Option<&Destination> {
         self.machines.iter().find(|m| m.hub.is_done()).map(|m| &m.destination)
+    }
+
+    /// The machines ssh reached (「接続する」 read what they are), by the names ssh is given: what the dashboard keeps
+    /// after 「完了」.
+    pub fn reached(&self) -> Vec<String> {
+        self.machines
+            .iter()
+            .filter(|m| matches!(m.link, Link::Connected(_)))
+            .map(|m| m.destination.name.clone())
+            .collect()
     }
 
     /// The machines a step leaves out of its rows: Windows ones from 1 and 2, as gasho-daemon and gasho-hub are not

@@ -237,7 +237,8 @@ fn a_daemon_put_on_a_machine_added_is_registered_and_its_version_shows() {
     assert_eq!(cells[Column::Daemon.index()], installed("1.110.2"));
     // Claude Code can go on it now.
     assert_eq!(cells[Column::Claude.index()], Cell::Install);
-    let lines = &dashboard.rows()[5].lines;
+    let rows = dashboard.rows();
+    let lines = &rows[5].lines;
     assert!(lines.iter().any(|line| line.tone == Tone::Success), "{lines:?}");
 }
 
