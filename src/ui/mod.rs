@@ -64,11 +64,7 @@ impl Installer {
         cx.subscribe_in(&input, window, |this, _, event, _, cx| match event {
             TextInputEvent::Enter => this.submit_add(cx),
             TextInputEvent::Escape => this.close_add(cx),
-            TextInputEvent::Change => {
-                if this.add.error.take().is_some() {
-                    cx.notify();
-                }
-            }
+            TextInputEvent::Change if this.add.error.take().is_some() => cx.notify(),
             _ => {}
         })
         .detach();
