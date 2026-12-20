@@ -10,32 +10,70 @@ SPDX-License-Identifier: MPL-2.0
 
 ## 必須のチェック
 
-main のルールセットは、PR に次のチェックを求めます。すべて通らないと、マージできません。CI はまだ無く、CI を足す sub-issue で、そのチェックをルールセットとここに足します。
+main のルールセットは、PR に次のチェックを求めます。すべて通らないと、マージできません。
 
+- `fmt`（`reuse lint` も流す。下の「著作権とライセンスの表示」）
+- `clippy (linux-x64)`
+- `test (linux-x64)`
+- `darwin-arm64`（macOS のランナーで clippy と test を流す）
+- `windows-x64`（Windows のランナーで clippy と test を流す）
+- `scripts`（リリースのスクリプト `scripts/*.ts` の試験と、シェルのスクリプトの構文）
 - `epic-approved`（承認の要る Epic の sub PR を、その Epic の PR が承認されるまで main に入れない。[4rtofl/Gasho.Epic#894](https://github.com/4rtofl/Gasho.Epic/issues/894)）
   - 承認の要る Epic（Epic の bot が、その Epic の PR に承認を求めるもの）の sub PR では、Epic の PR が承認されるまで pending のままです。承認されると、Epic の bot が success にします
   - ほかの PR（承認の要らない Epic の sub PR、sub PR でない PR）には、Gasho.Epic の sub PR の bot（Gasho Triage の App。`.github/workflows/sub-pr-auto-merge.yml`）が、すぐ success を付けます
   - fork からの PR には付きません。fork からの PR は受け付けません（[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md)）
   - 判定と付け方は、[Gasho.Epic の README の「sub PR の自動マージ」](https://github.com/4rtofl/Gasho.Epic/blob/main/README.md#承認の要る-epic-の-sub-prepic-approved)にあります
-  - Gasho.Installer には、Gasho Triage の App がまだ入っていません。そのため今は、ルールセットにこのチェックを置けていません（下の「組織の管理者が行うこと」）。それまでは必須のチェックが無いので、sub PR は自動ではマージされず、人がマージします
+
+ほかに、プログラム（`src/`・`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`）・`release.yml`・`scripts/`・`macos/scripts/` を変えた PR では、`release.yml` の試しが流れます（`native (<machine>)`・`pack`・`open (<machine>)`。下の「リリース」）。必須ではありませんが、`open (<machine>)` が落ちた PR は、その OS でウィンドウが開かないので、直してからマージします。
 
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
 
-### 組織の管理者が行うこと
-
-Gasho.Installer を貢献の流れに乗せるには、組織 4rtofl の管理者が、次を行います（[4rtofl/Gasho.Epic#1065](https://github.com/4rtofl/Gasho.Epic/issues/1065)）。
-
-1. GitHub App の Gasho Epic・Gasho Triage・Chusai の Repository access に、Gasho.Installer を足す
-2. Actions の secret の `TRIAGE_APP_PRIVATE_KEY`（Gasho Triage の秘密鍵）を、Gasho.Installer に置く。`sub-pr-auto-merge.yml` と `epic-notify.yml` が使う
-3. 1 と 2 のあとで、main のルールセットの必須のチェックに `epic-approved`（出どころは Gasho Triage の App）を足す
-
 ## 手元で確かめる
 
-まだありません。コードと CI を足す sub-issue で書きます。
+PR を出す前に、手元で流すのは次の軽い確かめだけです（[Gasho.Epic の CONTRIBUTING.md の「ビルドと試験」](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#ビルドと試験)）。
+
+```sh
+cargo fmt --all --check
+pipx run reuse==6.3.0 lint
+node --test scripts/*.test.ts      # リリースのスクリプトを変えたとき（Node.js 24）
+```
+
+`cargo build`・`cargo clippy`・`cargo test` は手元で流さず、PR の CI に任せます。落ちたら、次で読んで直します。
+
+```sh
+gh pr checks <PR の番号> -R 4rtofl/Gasho.Installer
+gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed
+```
+
+試す前にマージされたくないときは、Draft の PR（`gh pr create --draft`）で CI を回します。sub PR の自動マージは Draft を対象にしませんが、CI の `pull_request` は Draft でも走ります。手元でビルドするのは、利用者が頼んだときと、GitHub Actions が使えないときだけです。そのとき Linux で組むには、GPUI のために `sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev`（Debian・Ubuntu）が要ります。
+
+できたものが要るとき（画面を撮る、動きを確かめる）は、手元でビルドせず、PR の `release.yml` の試しの Artifact `release` を受け取ります（`gh run download <run> -R 4rtofl/Gasho.Installer -n release -D release`）。3 つの OS のアーカイブが入っています。
+
+## リリース
+
+リリースの決まり（Gasho.Epic の main の gitlink からだけ出すこと、版の系列）は [Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) に、動きの細かいところは [README の「リリース」](README.md#リリース)にあります。ここには、このリポジトリで要るものを書きます。
+
+- タグ：`installer-v<版>`（例：`installer-v1.107.0`）。`scripts/release.ts` が gitlink のコミットに打ち、タグだけを push します。手で打たず、版も手で上げません
+- 成果物：`gasho-installer-darwin-arm64.zip`（`Gasho Installer.app`）・`gasho-installer-linux-x64.tar.gz`（`gasho-installer`）・`gasho-installer-windows-x64.zip`（`gasho-installer.exe`）・`manifest.json`、それぞれの attestation
+- 起動：4rtofl/Gasho.Epic の Worker（`infra/release-trigger`）が、15 分ごとに `release.yml` を `workflow_dispatch` で起動します（Gasho.Senju と同じ Cron）。手でも起動できます
+- 公開の前に、3 つの OS のランナーで、展開して開き、ウィンドウが開くことを確かめます（`open (<machine>)`。`scripts/open.ts`）
+- Actions の secret（macOS の署名と公証。gasho-daemon・gasho-hub・gasho-senju と同じもの。1 つでも無いと macOS の job が落ち、リリースは出ない）：`APPLE_DEVELOPER_ID_P12`・`APPLE_DEVELOPER_ID_PASSWORD`・`APPLE_TEAM_ID`・`APPLE_NOTARY_KEY`・`APPLE_NOTARY_KEY_ID`・`APPLE_NOTARY_ISSUER_ID`。中身は [README の「macOS の署名と公証の secret」](README.md#macos-の署名と公証の-secret)にあります
+- Actions の変数：`INSTALLER_PRERELEASE`（`true` の間は pre-release として公開する）
+- Windows のものは署名しません（Gasho.GPUI と同じ。[4rtofl/Gasho.Epic#998](https://github.com/4rtofl/Gasho.Epic/issues/998)）
+- Beta のチャネルにだけ出します。Stable（Gasho.Epic の `stable.json`）には、まだ入れません
+
+`release.yml` は main に入るまで手で流せないので、上の「必須のチェック」の下に書いたファイルを変えた PR では、試しとして流れます。3 つの OS で組んで詰め、本当のリリースと同じ確かめをして開き、Artifact `release` に置きます。権限は読むだけで、タグ・リリース・attestation を作らず、secret も使いません（`Gasho Installer.app` は使い捨ての証明書で署名し、公証しない）。
+
+### 組織の管理者が行うこと
+
+最初のリリースの前に、組織 4rtofl の管理者が、次を行います。
+
+1. 組織の Actions の secret の `APPLE_*` の 6 つ（gasho-daemon・gasho-hub・gasho-senju の署名と公証に使っているもの）を、Gasho.Installer からも見えるようにする
+2. GitHub App `gasho-release-cron-app`（`infra/release-trigger` の Worker が使う）の Repository access に、Gasho.Installer を足す
 
 ## 著作権とライセンスの表示
 
-全てのファイルに、[REUSE](https://reuse.software/) の形で著作権とライセンスを書きます。CI ができたら、`reuse lint` で確かめます。
+全てのファイルに、[REUSE](https://reuse.software/) の形で著作権とライセンスを書きます。CI の `fmt` が `reuse lint` で確かめ、表示の無いファイルがあると落ちます。
 
 - ファイルを足したら、先頭に表示を入れます: `pipx run reuse==6.3.0 annotate --copyright 4rtofl --year <今年> --license MPL-2.0 <ファイル>`
 - コメントを書けないファイル（JSON・lock ファイルなど）は、`REUSE.toml` に書きます
