@@ -48,8 +48,8 @@ fn a_failure_on_one_machine_is_its_own_and_the_others_go_on() {
     let ssh = ssh(&dir);
 
     let (bad, good) = std::thread::scope(|s| {
-        let bad = s.spawn(|| install::daemon(&ssh, "bad"));
-        let good = s.spawn(|| install::daemon(&ssh, "good"));
+        let bad = s.spawn(|| install::daemon(&ssh, Some("bad")));
+        let good = s.spawn(|| install::daemon(&ssh, Some("good")));
         (bad.join().unwrap(), good.join().unwrap())
     });
 
@@ -63,7 +63,7 @@ fn a_failure_on_one_machine_is_its_own_and_the_others_go_on() {
 #[test]
 fn a_machine_whose_services_stop_at_logout_says_so() {
     let ssh = ssh(&common::folder("install-linger"));
-    let warnings = install::daemon(&ssh, "no-linger").unwrap();
+    let warnings = install::daemon(&ssh, Some("no-linger")).unwrap();
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("loginctl enable-linger"), "{warnings:?}");
 }
@@ -73,7 +73,7 @@ fn a_daemon_registers_with_a_code_of_the_hub() {
     let dir = common::folder("install-register");
     let ssh = ssh(&dir);
 
-    install::register(&ssh, "studio", "hub-box", "http://hub-box.lan:7740").unwrap();
+    install::register(&ssh, Some("studio"), "hub-box", "http://hub-box.lan:7740").unwrap();
 
     let sent = fs::read_to_string(dir.join("studio.sh")).unwrap();
     assert!(

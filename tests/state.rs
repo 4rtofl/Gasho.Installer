@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! 完了の条件 1: the first open shows 0 (the title), and once 「完了」 of 4 is pressed, an open after it does not show
-//! 0 to 4. Also what the installer writes for Gasho.GPUI, which keeps the settings gpui.json had.
+//! 完了の条件 1: the first open shows 0 (the title), and once 「完了」 of 4 is pressed, an open after it shows the
+//! dashboard, with the machines the first run reached. Also what the installer writes for Gasho.GPUI, which keeps the
+//! settings gpui.json had.
 
 mod common;
 
@@ -15,27 +16,42 @@ use gasho_installer::flow::Screen;
 use gasho_installer::state::{self, Registration};
 
 #[test]
-fn the_first_open_shows_the_title_and_one_after_done_does_not() {
+fn the_first_open_shows_the_title_and_one_after_done_the_dashboard() {
     let path = common::folder("first-run").join("gasho").join("installer.json");
     assert_eq!(Screen::first(&state::load(&path).unwrap()), Screen::Title);
 
-    state::finish(&path).unwrap();
+    state::finish(&path, vec!["studio".into(), "gpu-box".into()], Some("studio".into())).unwrap();
 
     let saved = state::load(&path).unwrap();
     assert!(saved.first_run_done);
-    assert_eq!(Screen::first(&saved), Screen::Done);
+    assert_eq!(Screen::first(&saved), Screen::Dashboard);
+    assert_eq!(saved.machines, ["studio", "gpu-box"]);
+    assert_eq!(saved.hub.as_deref(), Some("studio"));
 }
 
 #[test]
-fn finishing_keeps_what_a_later_installer_wrote() {
-    let path = common::folder("first-run-keeps").join("installer.json");
-    fs::write(&path, r#"{"firstRunDone": false, "machines": ["studio"]}"#).unwrap();
+fn a_file_of_the_installer_before_the_dashboard_opens_the_dashboard() {
+    let path = common::folder("first-run-before").join("installer.json");
+    fs::write(&path, r#"{"firstRunDone": true}"#).unwrap();
 
-    state::finish(&path).unwrap();
+    let saved = state::load(&path).unwrap();
+    assert_eq!(Screen::first(&saved), Screen::Dashboard);
+    assert!(saved.machines.is_empty());
+    assert_eq!(saved.hub, None);
+}
+
+#[test]
+fn keeping_the_machines_keeps_what_a_later_installer_wrote() {
+    let path = common::folder("first-run-keeps").join("installer.json");
+    fs::write(&path, r#"{"firstRunDone": true, "machines": ["studio"], "later": 1}"#).unwrap();
+
+    state::keep(&path, vec!["studio".into(), "build-01".into()], Some("studio".into())).unwrap();
 
     let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(json["firstRunDone"], true);
-    assert_eq!(json["machines"][0], "studio");
+    assert_eq!(json["machines"][1], "build-01");
+    assert_eq!(json["hub"], "studio");
+    assert_eq!(json["later"], 1);
 }
 
 fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
