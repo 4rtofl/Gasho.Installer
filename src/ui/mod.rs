@@ -2,24 +2,25 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! The window: the title (0, [`title`]), the steps 1 to 4 and what follows 「完了」 ([`steps`]), drawn from the
-//! library's [`Flow`]. The work a press starts runs on the background executor's threads, one job each, and its end
-//! goes back to the flow.
+//! The window: the title (0, [`title`]) and the steps 1 to 4 ([`steps`]), drawn from the library's [`Flow`], then the
+//! dashboard ([`dashboard`]), drawn from its [`Dashboard`]. The work a press starts runs on the background executor's
+//! threads, one job each, and its end goes back to the flow or the dashboard.
 
+mod dashboard;
 mod steps;
 mod title;
 
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Arc;
 
 use egpui::{ActiveTheme, TextInput, TextInputEvent};
+use gasho_installer::dashboard::{self as table, Column, Dashboard};
 use gasho_installer::flow::{Action, Flow, Job, RowId, Screen, Step};
 use gasho_installer::hosts::{self, AddError, Destination};
 use gasho_installer::install::{self, Ended};
-use gasho_installer::ssh::{self, Ssh};
+use gasho_installer::ssh::Ssh;
 use gasho_installer::system::System;
-use gasho_installer::{release, state};
+use gasho_installer::{state, terminal};
 use gpui::{Context, Div, Entity, FocusHandle, Image, ImageFormat, Render, Window, div, prelude::*, px, relative};
 
 /// Gasho.GPUI's home, with a sample session: what step 3 shows.
@@ -33,9 +34,12 @@ pub struct Installer {
     focus: FocusHandle,
     screen: Screen,
     flow: Flow,
+    dashboard: Dashboard,
     ssh: Ssh,
-    /// The file that keeps whether the first run is done, when its place is known.
+    /// The file that keeps whether the first run is done and the dashboard's machines, when its place is known.
     saved: Option<PathBuf>,
+    /// The dashboard's machines and the one gasho-hub is on, as the file has them.
+    kept: (Vec<String>, Option<String>),
     /// What went wrong that no row shows.
     notice: Option<String>,
     /// Whether the SSH destinations are still being read.
@@ -46,7 +50,7 @@ pub struct Installer {
     gpui_home: Arc<Image>,
 }
 
-/// 「サーバーを足す」.
+/// 「サーバーを足す」 of step 1, and 「マシンを足す」 of the dashboard.
 struct Add {
     open: bool,
     input: Entity<TextInput>,
@@ -68,27 +72,39 @@ impl Installer {
             _ => {}
         })
         .detach();
+        // Someone who logged in to Claude Code at the terminal 「ログインする」 opened comes back to the window.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                for job in this.dashboard.read_logging_in() {
+                    this.run(job, cx);
+                }
+            }
+        })
+        .detach();
 
-        let (saved, screen, notice) = match state::path() {
+        let (saved, loaded, notice) = match state::path() {
             Ok(path) => match state::load(&path) {
-                Ok(loaded) => (Some(path), Screen::first(&loaded), None),
+                Ok(loaded) => (Some(path), loaded, None),
                 Err(e) => {
                     let notice = format!("{} を読めません: {e}", path.display());
-                    (Some(path), Screen::Title, Some(notice))
+                    (Some(path), state::Saved::default(), Some(notice))
                 }
             },
             Err(e) => (
                 None,
-                Screen::Title,
+                state::Saved::default(),
                 Some(format!("インストーラーの設定の置き場が分かりません: {e}")),
             ),
         };
+        let here = System::here();
         let mut installer = Installer {
             focus,
-            screen,
-            flow: Flow::new(System::here()),
+            screen: Screen::first(&loaded),
+            flow: Flow::new(here.clone()),
+            dashboard: Dashboard::new(here, loaded.hub.clone()),
             ssh: Ssh::default(),
             saved,
+            kept: (loaded.machines.clone(), loaded.hub.clone()),
             notice,
             listing: true,
             add: Add {
@@ -100,7 +116,11 @@ impl Installer {
             title_play: 0,
             gpui_home: Arc::new(Image::from_bytes(ImageFormat::Png, GPUI_HOME.to_vec())),
         };
-        installer.list(cx);
+        if installer.screen == Screen::Dashboard {
+            installer.open_dashboard(loaded.machines, cx);
+        } else {
+            installer.list(cx);
+        }
         installer
     }
 
@@ -177,7 +197,8 @@ impl Installer {
         self.go(step.previous().map_or(Screen::Title, Screen::Step), cx);
     }
 
-    /// 「次へ」, and 「完了」 on step 4, which keeps that the first run is done.
+    /// 「次へ」, and 「完了」 on step 4, which keeps that the first run is done, with the machines it reached, and opens
+    /// the dashboard.
     fn next(&mut self, step: Step, cx: &mut Context<Self>) {
         if !self.flow.ready(step) {
             return;
@@ -185,14 +206,103 @@ impl Installer {
         match step.next() {
             Some(next) => self.go(Screen::Step(next), cx),
             None => {
+                let machines = self.flow.reached();
+                let hub = self.flow.hub().map(|hub| hub.name.clone());
                 if let Some(path) = &self.saved
-                    && let Err(e) = state::finish(path)
+                    && let Err(e) = state::finish(path, machines.clone(), hub.clone())
                 {
                     self.notice = Some(format!("{} に書けませんでした: {e}", path.display()));
                 }
-                self.go(Screen::Done, cx);
+                self.kept = (machines.clone(), hub.clone());
+                self.dashboard = Dashboard::new(self.flow.here.clone(), hub);
+                self.go(Screen::Dashboard, cx);
+                self.open_dashboard(machines, cx);
             }
         }
+    }
+
+    /// Fills the dashboard with this computer and `machines`, and reads each. Where each name connects is ssh's to say
+    /// (`ssh -G`), off the window's thread.
+    fn open_dashboard(&mut self, machines: Vec<String>, cx: &mut Context<Self>) {
+        let job = self.dashboard.read(RowId::Here);
+        self.run_some(job, cx);
+        let ssh = self.ssh.clone();
+        let work = cx.background_executor().spawn(async move {
+            machines
+                .iter()
+                .map(|name| hosts::destination(&ssh, name))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let destinations = work.await;
+            this.update(cx, |this, cx| {
+                for destination in destinations {
+                    this.dashboard.add(destination);
+                }
+                for job in this.dashboard.read_all() {
+                    this.run(job, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn run_some(&mut self, job: Option<table::Job>, cx: &mut Context<Self>) {
+        if let Some(job) = job {
+            self.run(job, cx);
+        }
+    }
+
+    /// Runs a job of the dashboard, and the jobs its end starts.
+    fn run(&mut self, job: table::Job, cx: &mut Context<Self>) {
+        let ssh = self.ssh.clone();
+        let running = job.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { install::run_dashboard(&ssh, &running) });
+        cx.spawn(async move |this, cx| {
+            let ended = work.await;
+            this.update(cx, |this, cx| {
+                for next in this.dashboard.finished(&job, ended) {
+                    this.run(next, cx);
+                }
+                // A machine read with gasho-hub on it is the one to keep, when none was kept.
+                this.keep();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Keeps the dashboard's machines and the one gasho-hub is on, when they changed.
+    fn keep(&mut self) {
+        let machines = self.dashboard.names();
+        let hub = self.dashboard.hub().map(|hub| hub.name.clone());
+        if self.kept == (machines.clone(), hub.clone()) {
+            return;
+        }
+        if let Some(path) = &self.saved
+            && let Err(e) = state::keep(path, machines.clone(), hub.clone())
+        {
+            self.notice = Some(format!("{} に書けませんでした: {e}", path.display()));
+        }
+        self.kept = (machines, hub);
+    }
+
+    /// A cell's button: 「インストール」, or 「ログインする」, which opens a terminal.
+    fn press_cell(&mut self, row: RowId, column: Column, cx: &mut Context<Self>) {
+        if let Some((destination, claude)) = self.dashboard.login(row) {
+            if let Err(e) = terminal::login(&self.ssh, destination.as_deref(), &claude) {
+                self.notice = Some(e);
+            }
+            cx.notify();
+            return;
+        }
+        let job = self.dashboard.press(row, column);
+        self.run_some(job, cx);
     }
 
     fn open_add(&mut self, cx: &mut Context<Self>) {
@@ -229,31 +339,24 @@ impl Installer {
 
     fn checked(&mut self, checked: Result<Destination, AddError>, cx: &mut Context<Self>) {
         self.add.checking = false;
+        let on_dashboard = self.screen == Screen::Dashboard;
         match checked {
+            Ok(destination) if on_dashboard => {
+                let row = self.dashboard.add(destination);
+                self.keep();
+                self.add.open = false;
+                let job = self.dashboard.read(row);
+                self.run_some(job, cx);
+            }
             Ok(destination) => {
                 self.flow.add(destination);
                 self.add.open = false;
             }
             Err(AddError::Empty) => {}
+            Err(error) if on_dashboard => self.add.error = Some(table::add_error(&error)),
             Err(error) => self.add.error = Some(error.to_string()),
         }
         cx.notify();
-    }
-
-    /// 「Gasho を開く」.
-    fn open_gpui(&mut self, cx: &mut Context<Self>) {
-        let Some(program) = release::gpui_program() else {
-            return;
-        };
-        let started = ssh::command(&program)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        if let Err(e) = started {
-            self.notice = Some(format!("{} を起動できません: {e}", program.display()));
-            cx.notify();
-        }
     }
 }
 
@@ -298,7 +401,7 @@ impl Render for Installer {
         let page = match self.screen {
             Screen::Title => title::render(self, window, cx),
             Screen::Step(step) => steps::render(self, step, cx),
-            Screen::Done => steps::done(self, cx),
+            Screen::Dashboard => dashboard::render(self, cx),
         };
         // The font and the line height egpui's components inherit, as a browser's page gives EasyUI's.
         let root = div()

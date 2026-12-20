@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The steps 1 to 4: the stepper, the step's name and what it puts in, its rows (a card for Gasho.GPUI on 3), and
-//! 「戻る」 and 「次へ」 (「完了」 on 4); 「サーバーを足す」 on 1. And what follows 「完了」.
+//! 「戻る」 and 「次へ」 (「完了」 on 4); 「サーバーを足す」 on 1, whose dialog the dashboard draws too
+//! ([`add_dialog`]).
 
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -14,7 +15,6 @@ use egpui::{
     Theme,
 };
 use gasho_installer::flow::{Action, Line, Row, RowId, Screen, Step, Tone};
-use gasho_installer::release;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, div, img, prelude::*, px,
     radians, relative,
@@ -93,7 +93,13 @@ pub(super) fn render(installer: &Installer, step: Step, cx: &Context<Installer>)
         )
         .child(main)
         .child(footer(installer, step, &theme, cx))
-        .child(add_dialog(installer, &theme, cx))
+        .child(add_dialog(
+            installer,
+            "サーバーを足す",
+            "足せるのは、この機器から一度 SSH で接続したことのあるサーバーだけです。",
+            &theme,
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -294,7 +300,7 @@ fn desktop(installer: &Installer, theme: &Theme, cx: &Context<Installer>) -> Div
         )
 }
 
-fn note(line: &Line, theme: &Theme) -> Div {
+pub(super) fn note(line: &Line, theme: &Theme) -> Div {
     let color = match line.tone {
         Tone::Muted => theme.text_muted,
         Tone::Success => theme::success(),
@@ -426,8 +432,16 @@ fn footer(installer: &Installer, step: Step, theme: &Theme, cx: &Context<Install
         )
 }
 
-/// 「サーバーを足す」: drawn on every step, as egpui's dialog asks, and opened from the 「＋」 of 1.
-fn add_dialog(installer: &Installer, theme: &Theme, cx: &Context<Installer>) -> Dialog {
+/// The dialog that adds an SSH destination, with its `title` and the `note` under its field: drawn on every step, as
+/// egpui's dialog asks, and opened from the 「＋」 of 1 (「サーバーを足す」), and from 「マシンを足す」 of the
+/// dashboard.
+pub(super) fn add_dialog(
+    installer: &Installer,
+    title: &'static str,
+    note: &'static str,
+    theme: &Theme,
+    cx: &Context<Installer>,
+) -> Dialog {
     let add = &installer.add;
     Dialog::new("add")
         .open(add.open)
@@ -445,12 +459,7 @@ fn add_dialog(installer: &Installer, theme: &Theme, cx: &Context<Installer>) -> 
         .border_1()
         .border_color(theme.border)
         .rounded(px(16.))
-        .child(
-            div()
-                .text_size(px(17.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("サーバーを足す"),
-        )
+        .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title))
         .child(
             div()
                 .flex()
@@ -467,12 +476,7 @@ fn add_dialog(installer: &Installer, theme: &Theme, cx: &Context<Installer>) -> 
         .when_some(add.error.clone(), |dialog, error| {
             dialog.child(div().text_size(px(13.)).text_color(theme::warning()).child(error))
         })
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(theme.text_secondary)
-                .child("足せるのは、この機器から一度 SSH で接続したことのあるサーバーだけです。"),
-        )
+        .child(div().text_size(px(12.)).text_color(theme.text_secondary).child(note))
         .child(
             div()
                 .mt(px(4.))
@@ -492,47 +496,6 @@ fn add_dialog(installer: &Installer, theme: &Theme, cx: &Context<Installer>) -> 
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit_add(cx))),
                 ),
         )
-}
-
-/// What follows 「完了」, and what a run after it opens on: a stand-in until the dashboard
-/// (4rtofl/Gasho.Epic#1119) takes its place.
-pub(super) fn done(installer: &Installer, cx: &Context<Installer>) -> AnyElement {
-    let theme = cx.theme().clone();
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(12.))
-        .px(px(56.))
-        .child(super::logo(120., 0.))
-        .child(
-            div()
-                .mt(px(12.))
-                .text_size(px(28.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Gasho は入っています"),
-        )
-        .child(
-            div()
-                .text_color(theme.text_secondary)
-                .child("このコンピューターの Gasho.GPUI か、ブラウザで Gasho サーバーを開いて使います。"),
-        )
-        .when(release::gpui_program().is_some(), |done| {
-            done.child(
-                div().mt(px(12.)).child(
-                    Button::new("open-gpui")
-                        .label("Gasho を開く")
-                        .size(ButtonSize::Lg)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_gpui(cx))),
-                ),
-            )
-        })
-        .when_some(installer.notice.clone(), |done, notice| {
-            done.child(div().text_size(px(13.)).text_color(theme::warning()).child(notice))
-        })
-        .into_any_element()
 }
 
 fn name(step: Step) -> &'static str {
