@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "gasho-installer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Gasho's installer, built with GPUI"
+license = "MPL-2.0"
+
+# The versions Gasho.GPUI draws with, so that the installer's screens are drawn with the same components.
+[dependencies]
+egpui = "0.3.5"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["x11", "wayland", "font-kit"] }
+
+[profile.release]
+strip = "symbols"
