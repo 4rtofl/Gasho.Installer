@@ -123,9 +123,10 @@ test("pack builds the archives and manifest.json; check-release accepts them", (
   assert.deepEqual(exe.map((e) => [e.name, e.mode]), [["gasho-installer.exe", 0o100755]]);
   assert.deepEqual(check(out, root, true), []);
 
-  // The same files give the same bytes.
+  // The same files give the same bytes: the zips everywhere, and the .tar.gz where GNU tar packs it (the release and CI).
   const again = pack(root);
-  assert.deepEqual(again, manifest);
+  if (/GNU tar/.test(execFileSync("tar", ["--version"], { encoding: "utf8" }))) assert.deepEqual(again, manifest);
+  else assert.deepEqual(again.platforms["windows-x64"], manifest.platforms["windows-x64"]);
 });
 
 test("check-release finds what is wrong", () => {
