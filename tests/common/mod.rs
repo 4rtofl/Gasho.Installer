@@ -17,10 +17,19 @@ pub fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// Writes `text` at `path` as a program: a shell script.
+/// Writes `text` at `path` as a program: a shell script. A child writes it, never this process: a file this process
+/// had open for writing stays open in a child another test forks meanwhile until that child execs, and running the
+/// program then fails with ETXTBSY.
 #[cfg(unix)]
 pub fn program(path: &std::path::Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("sh")
+        .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success(), "{} was not written", path.display());
 }
