@@ -222,10 +222,9 @@ impl Installer {
     }
 
     /// Fills the dashboard with this computer and `machines`, and reads each. Where each name connects is ssh's to say
-    /// (`ssh -G`), off the window's thread.
+    /// (`ssh -G`), off the window's thread. No row is read before all of `machines` are in the table: the end of a read
+    /// keeps the table's machines in installer.json ([`Installer::keep`]), which would write them as none.
     fn open_dashboard(&mut self, machines: Vec<String>, cx: &mut Context<Self>) {
-        let job = self.dashboard.read(RowId::Here);
-        self.run_some(job, cx);
         let ssh = self.ssh.clone();
         let work = cx.background_executor().spawn(async move {
             machines
