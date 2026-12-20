@@ -118,7 +118,8 @@ esac
 "#;
 
 /// The machine [`PROBE`]'s answer says. Windows has no sh: its OpenSSH server runs the command with cmd.exe or
-/// PowerShell, which say they do not know `sh`; Git for Windows's sh, if it is there, says its kernel is MINGW, MSYS
+/// PowerShell, which say they do not know `'sh'`, in quotes whatever their language and code page (the rest of a
+/// Japanese one reads as replacement characters); Git for Windows's sh, if it is there, says its kernel is MINGW, MSYS
 /// or CYGWIN.
 pub fn parse_probe(succeeded: bool, stdout: &str, stderr: &str) -> Result<System, String> {
     let windows = || System {
@@ -127,7 +128,7 @@ pub fn parse_probe(succeeded: bool, stdout: &str, stderr: &str) -> Result<System
         name: "Windows".to_owned(),
         desktop: true,
     };
-    if stderr.contains("is not recognized") {
+    if !succeeded && stderr.contains("'sh'") {
         return Ok(windows());
     }
     let value = |key: &str| {
