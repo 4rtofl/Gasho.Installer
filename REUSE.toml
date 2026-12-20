@@ -1,11 +1,13 @@
 version = 1
 
-# Files that cannot hold a comment, and .gitignore, which is kept without one.
+# Files that cannot hold a comment (step 3's picture of Gasho.GPUI among them), and .gitignore, which is kept without
+# one.
 [[annotations]]
 path = [
   "**/*.json",
   ".gitignore",
   "Cargo.lock",
+  "src/assets/*.png",
 ]
 SPDX-FileCopyrightText = "2026 4rtofl"
 SPDX-License-Identifier = "MPL-2.0"

@@ -8,7 +8,21 @@ SPDX-License-Identifier: MPL-2.0
 
 [Gasho](https://github.com/4rtofl/Gasho.Epic) の GUI のインストーラーです。Windows・macOS・Linux で動くネイティブアプリで、インストーラーを動かした機械に Gasho のアプリ（Gasho.GPUI）を、サーバーに gasho-hub・gasho-web・gasho-daemon を入れます。
 
-**今は骨組みだけです。** 開くと、Gasho.GPUI と同じ色の空のウィンドウが 1 つ出ます。画面（初回の流れ・ダッシュボード）は、[4rtofl/Gasho.Epic#1065](https://github.com/4rtofl/Gasho.Epic/issues/1065) から立つ親の Issue で作ります。
+初めて開くと、次の 0〜4 の順に Gasho を入れます。4 で「完了」を押したあとは、開いても 0〜4 を出しません（[4rtofl/Gasho.Epic#1118](https://github.com/4rtofl/Gasho.Epic/issues/1118)）。そのあとに出す画面（ダッシュボード）は [4rtofl/Gasho.Epic#1119](https://github.com/4rtofl/Gasho.Epic/issues/1119) で作ります。
+
+| 手順 | 入れるもの | 入れる先 |
+|---|---|---|
+| 0 タイトル | — | — |
+| 1 Daemon | gasho-daemon | 選んだサーバー（何台でも） |
+| 2 Hub | gasho-hub と gasho-web | 選んだサーバー 1 台 |
+| 3 Desktop | Gasho.GPUI | このコンピューター |
+| 4 Senju（Beta） | gasho-senju | 選んだ機器（入れずに完了してもよい） |
+
+- サーバーには、その OS の `ssh` で入ります。ssh-agent と `~/.ssh/config` の鍵でつなぎ、パスワードは聞きません（`BatchMode=yes`）。一覧に出すのは、`~/.ssh/config` の `Host` と known_hosts の行き先のうち、一度接続したことのあるものです。「＋」で足せるのも、一度接続したことのある行き先だけです
+- サーバーでは、`https://gasho.4rtofl.org/<daemon・hub・senju>/install.sh` を流します。gasho-daemon・Gasho.GPUI・gasho-senju は、2 の gasho-hub が出す登録コード（`gasho-hub pair`）で、その gasho-hub に登録します
+- Gasho.GPUI と、このコンピューターが Windows のときの gasho-senju は、`https://gasho.4rtofl.org/<gpui・senju>/latest.json` のアーカイブを、大きさと SHA-256 を確かめたうえで展開します
+- Windows の機器は、1 と 2 の行に出しません（gasho-daemon と gasho-hub は Windows 向けがない）
+- 「完了」を押したことは、設定の置き場の `gasho/installer.json` に書きます（macOS は `~/Library/Application Support`、Linux は `$XDG_CONFIG_HOME` か `~/.config`、Windows は `%APPDATA%`。`GASHO_INSTALLER_CONFIG` で置き場のファイルを変えられる）
 
 ## 入れ方
 
@@ -25,6 +39,8 @@ Linux では、X11 か Wayland のデスクトップの上で開きます。デ�
 ## 作り
 
 - [GPUI](https://www.gpui.rs/) と、その部品の [egpui](https://crates.io/crates/egpui) で描きます。版は Gasho.GPUI と同じで、色も Gasho.GPUI のもの（`src/theme.rs`）です
+- `src/lib.rs` の下：画面を持たない初回の流れ。手順と行と押したときの仕事（`flow.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
+- `src/ui/`：ウィンドウの画面（タイトル・手順 1〜4・「完了」のあと）。手順 3 の画像は `src/assets/gpui-home.png`
 - `src/main.rs`：ウィンドウを開く。`gasho-installer --version` は版を出す。`GASHO_INSTALLER_QUIT_WHEN_OPEN=1` を付けると、ウィンドウが描かれたところで `gasho-installer: the window opened` と出して終わる（リリースの確かめが使う）
 - `macos/scripts/`：`Gasho Installer.app` の組み立て（`bundle.sh`）・署名（`sign.sh`）・公証（`notarize.sh`）
 - `scripts/`：リリースの組み立て・詰め・確かめ・公開（Node.js 24。npm のパッケージは使わない）
