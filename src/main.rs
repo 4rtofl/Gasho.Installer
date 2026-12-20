@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! Gasho's installer: one window, drawn with egpui's components in Gasho.GPUI's colors ([`theme`]).
+//! Gasho's installer: one window ([`ui`]), drawn with egpui's components in Gasho.GPUI's colors ([`theme`]), over
+//! the library's first run (`gasho_installer`).
 //!
 //!   gasho-installer              opens the window
 //!   gasho-installer --version    prints `gasho-installer <version>` (scripts/native.ts checks a build by it)
@@ -14,35 +15,14 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod theme;
+mod ui;
 
-use egpui::ActiveTheme;
-use gpui::{
-    App, Bounds, Context, FocusHandle, Render, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*,
-    px, relative, size,
-};
+use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 const TITLE: &str = "Gasho インストーラー";
 /// What the app prints once the platform has drawn the window, with `GASHO_INSTALLER_QUIT_WHEN_OPEN=1`: scripts/open.ts
 /// waits for these words.
 const OPENED: &str = "gasho-installer: the window opened";
-
-struct Installer {
-    focus: FocusHandle,
-}
-
-impl Render for Installer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        // The font and the line height egpui's components inherit, as a browser's page gives EasyUI's.
-        let root = div()
-            .size_full()
-            .bg(theme.bg)
-            .text_color(theme.text_primary)
-            .font_family(theme.font_sans.clone())
-            .line_height(relative(1.5));
-        egpui::focus::root(root, &self.focus, cx)
-    }
-}
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--version") {
@@ -60,7 +40,7 @@ fn main() {
                 std::process::exit(1);
             }
             theme::set(cx);
-            let bounds = Bounds::centered(None, size(px(960.), px(640.)), cx);
+            let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
             let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -85,12 +65,7 @@ fn main() {
                             });
                         });
                     }
-                    cx.new(|cx| {
-                        // egpui's root takes the keys while no component has the focus.
-                        let focus = cx.focus_handle();
-                        window.focus(&focus, cx);
-                        Installer { focus }
-                    })
+                    cx.new(|cx| ui::Installer::new(window, cx))
                 },
             );
             cx.spawn(async move |cx| {

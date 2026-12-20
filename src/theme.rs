@@ -78,6 +78,16 @@ fn egpui_theme() -> egpui::Theme {
     }
 }
 
+/// Tailwind's green-400, as the design has it: what has gone in.
+pub fn success() -> Hsla {
+    color(0x4ade80ff)
+}
+
+/// Tailwind's amber-400, as the design has it: what the person has to see to.
+pub fn warning() -> Hsla {
+    color(0xfbbf24ff)
+}
+
 /// Sets egpui's theme, which its components draw with.
 pub fn set(cx: &mut App) {
     cx.set_global(egpui_theme());
