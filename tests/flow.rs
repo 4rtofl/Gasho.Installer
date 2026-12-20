@@ -83,6 +83,13 @@ fn a_machine_whose_answer_is_windows_is_windows() {
     // cmd.exe and PowerShell, which Windows's OpenSSH server runs a command with, have no sh.
     let cmd = "'sh' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n";
     assert_eq!(system::parse_probe(false, "", cmd).unwrap().os, Os::Windows);
+    // The same in Japanese: cmd.exe's in the console's code page (CP932: 'sh' は、内部コマンド…), PowerShell's in UTF-8.
+    let cmd_ja = String::from_utf8_lossy(b"'sh' \x82\xcd\x81A\x93\xe0\x95\x94\x83R\x83}\x83\x93\x83h\r\n");
+    assert_eq!(system::parse_probe(false, "", &cmd_ja).unwrap().os, Os::Windows);
+    let powershell_ja = "sh : 用語 'sh' は、コマンドレット、関数、スクリプト ファイル、または操作可能なプログラムの名前として認識されません。\r\n";
+    assert_eq!(system::parse_probe(false, "", powershell_ja).unwrap().os, Os::Windows);
+    // A Unix shell without sh says so without the quotes: not Windows.
+    assert!(system::parse_probe(false, "", "bash: sh: command not found\n").is_err());
     // Git for Windows's sh, when it is on the PATH.
     let git_bash = "kernel=MINGW64_NT-10.0-22631\narch=x86_64\n";
     assert_eq!(system::parse_probe(true, git_bash, "").unwrap().os, Os::Windows);
