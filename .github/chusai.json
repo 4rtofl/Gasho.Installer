@@ -1,5 +1,13 @@
 {
-  "install": [],
-  "verify": ["pipx run reuse==6.3.0 lint"],
-  "lockfile": null
+  "install": [
+    "sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev",
+    "cargo fetch"
+  ],
+  "verify": [
+    "cargo fmt --all --check",
+    "cargo clippy --all-targets --locked -- -D warnings",
+    "cargo test --locked",
+    "pipx run reuse==6.3.0 lint"
+  ],
+  "lockfile": "cargo update --workspace"
 }

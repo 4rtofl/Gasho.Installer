@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Checks every pull request and every push to main on the three platforms the installer is for, as Gasho.GPUI's CI:
+# the format and the license notices once, then the lints and the tests on Linux (each a check of its own), macOS and
+# Windows, and the release's scripts. macOS and Windows run both in one job, since their runners are few. GPUI links
+# with each platform's own libraries (Wayland and X11 on Linux, Metal on macOS, DirectX on Windows), so a build on one
+# says little about the others. That the program of a release opens its window is checked by release.yml, which a
+# pull request changing the program runs as a trial.
+#
+# The jobs keep their target/ with Swatinem/rust-cache: only a run on main saves it, and a pull request reads main's.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes its older run useless. On main, each commit gets a group of its own, so that a
+# push does not replace another's run still waiting to start.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fmt:
+    name: fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+      # Every file says its copyright and license (REUSE: https://reuse.software/; REUSE.toml for the files that cannot
+      # hold a comment). In this required check, so that no ruleset changes.
+      - run: pipx run reuse==6.3.0 lint
+
+  linux:
+    name: ${{ matrix.command }} (linux-x64)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [clippy, test]
+        include:
+          - command: clippy
+            run: cargo clippy --all-targets --locked -- -D warnings
+          - command: test
+            run: cargo test --locked
+    steps:
+      - uses: actions/checkout@v4
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+          libx11-xcb-dev libfontconfig-dev libfreetype-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.command }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: ${{ matrix.run }}
+
+  other:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: macos-15
+          - platform: windows-x64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: test
+        run: cargo test --locked
+
+  # The release's scripts (scripts/*.ts), with Node.js's own test runner, and the shell scripts' syntax: no build of the
+  # program.
+  scripts:
+    name: scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/*.test.ts
+      - run: sh -n scripts/linux-deps.sh
+      - run: for f in macos/scripts/*.sh; do bash -n "$f"; done
