@@ -307,7 +307,7 @@ fn cell(row: RowId, column: Column, cell: &Cell, theme: &Theme, cx: &Context<Ins
             .into_any_element(),
         Cell::Install => button("インストール"),
         Cell::Login => button("ログインする"),
-        Cell::Busy(label) => turning(at, *label, 14., theme).into_any_element(),
+        Cell::Busy(label) => turning(at, label, 14., theme).into_any_element(),
         Cell::Unavailable => div().text_color(theme.text_muted).child("—").into_any_element(),
     }
 }
