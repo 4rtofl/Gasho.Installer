@@ -203,11 +203,20 @@ fn against(column: Column, status: &Status, latest: &Latest) -> Option<Cell> {
 /// gasho-daemon and Senju, and Gasho.GPUI, which is opened again, last.
 const UPDATE_ORDER: [Column; 4] = [Column::Hub, Column::Daemon, Column::Senju, Column::Desktop];
 
+/// A cell older than its programs' latest releases.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OldCell {
+    row: RowId,
+    column: Column,
+    /// Its programs that are older, with the versions to update them to.
+    to: Vec<(Program, String)>,
+}
+
 /// 「n つを更新する」, as it goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Updating {
-    /// The cells still to update, with the versions to update their programs to.
-    queue: VecDeque<(RowId, Column, Vec<(Program, String)>)>,
+    /// The cells still to update.
+    queue: VecDeque<OldCell>,
     total: usize,
     done: usize,
     failed: usize,
@@ -591,8 +600,8 @@ impl Dashboard {
         self.latest.as_ref()?.installer.as_ref().ok()?.as_deref()
     }
 
-    /// The cells older than their programs' latest releases, in [`UPDATE_ORDER`], with the versions to update to.
-    fn old_cells(&self) -> Vec<(RowId, Column, Vec<(Program, String)>)> {
+    /// The cells older than their programs' latest releases, in [`UPDATE_ORDER`].
+    fn old_cells(&self) -> Vec<OldCell> {
         let Some(latest) = &self.latest else {
             return Vec::new();
         };
@@ -603,7 +612,11 @@ impl Dashboard {
                 if let Some(status) = &m.status
                     && matches!(m.cell(column, status, Some(latest)), Cell::Old(_))
                 {
-                    found.push((row, column, old_programs(column, status, latest)));
+                    found.push(OldCell {
+                        row,
+                        column,
+                        to: old_programs(column, status, latest),
+                    });
                 }
             }
         }
@@ -625,7 +638,7 @@ impl Dashboard {
             failed: 0,
             versions: olds
                 .iter()
-                .flat_map(|(_, _, to)| to.iter().map(|(_, version)| version.clone()))
+                .flat_map(|old| old.to.iter().map(|(_, version)| version.clone()))
                 .collect(),
             queue: olds.into(),
         });
@@ -635,7 +648,7 @@ impl Dashboard {
 
     /// Starts the next update of 「n つを更新する」, if one is left.
     fn next_update(&mut self) -> Option<Job> {
-        let (row, column, to) = self.updating.as_mut()?.queue.pop_front()?;
+        let OldCell { row, column, to } = self.updating.as_mut()?.queue.pop_front()?;
         let m = self.machine_mut(row)?;
         m.update[column.index()] = Work::Running;
         Some(Job::Update {
@@ -674,9 +687,7 @@ impl Dashboard {
                 }
             });
         }
-        if self.latest.is_none() {
-            return None;
-        }
+        self.latest.as_ref()?;
         let olds = self.old_cells();
         if olds.is_empty() {
             let unchecked = self
@@ -695,12 +706,12 @@ impl Dashboard {
         }
         let versions: Vec<String> = olds
             .iter()
-            .flat_map(|(_, _, to)| to.iter().map(|(_, version)| version.clone()))
+            .flat_map(|old| old.to.iter().map(|(_, version)| version.clone()))
             .collect();
         Some(Band::Available {
             text: named(&versions, "が出ています"),
             count: olds.len(),
-            reopens: olds.iter().any(|(_, column, _)| *column == Column::Desktop),
+            reopens: olds.iter().any(|old| old.column == Column::Desktop),
         })
     }
 
