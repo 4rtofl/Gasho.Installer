@@ -11,11 +11,14 @@
 //! (1), the updates one at a time until each is the new version (2, as far as the work they start), that all are the
 //! latest (3), an update that fails on its own cell (4), Gasho.GPUI not replaced while it replaces itself (5), and the
 //! installer's new release (6).
+//!
+//! And gasho-hub on this computer (4rtofl/Gasho.Epic#1190): Gasho.GPUI, Senju and gasho-daemon go in and register with
+//! it (2, as far as the work they start).
 
 mod common;
 
 use gasho_installer::dashboard::{self, Band, Cell, Column, Dashboard, Ended, Job};
-use gasho_installer::flow::{RowId, Tone};
+use gasho_installer::flow::{RowId, Target, Tone};
 use gasho_installer::hosts::{AddError, Destination};
 use gasho_installer::status::{Claude, Status};
 use gasho_installer::system::{Os, System};
@@ -171,7 +174,7 @@ fn each_machine_shows_what_is_on_it_and_its_version() {
         cells(&dashboard, RowId::Machine(1))[Column::Claude.index()],
         Cell::Login
     );
-    assert_eq!(dashboard.hub().map(|hub| hub.name.as_str()), Some("studio"));
+    assert_eq!(dashboard.hub(), Some(Target::Remote(destination("studio"))));
 }
 
 #[test]
@@ -227,7 +230,7 @@ fn a_daemon_put_on_a_machine_added_is_registered_and_its_version_shows() {
     let [register] = next.as_slice() else {
         panic!("one registration: {next:?}");
     };
-    assert!(matches!(register, Job::Register { hub, .. } if hub.name == "studio"));
+    assert!(matches!(register, Job::Register { hub: Target::Remote(hub), .. } if hub.name == "studio"));
     assert_eq!(cells(&dashboard, row)[Column::Daemon.index()], Cell::Busy("登録中"));
 
     let next = dashboard.finished(register, Ended::Finished(Ok(vec![])));
@@ -248,6 +251,61 @@ fn a_daemon_put_on_a_machine_added_is_registered_and_its_version_shows() {
     let rows = dashboard.rows();
     let lines = &rows[5].lines;
     assert!(lines.iter().any(|line| line.tone == Tone::Success), "{lines:?}");
+}
+
+#[test]
+fn with_gasho_hub_on_this_computer_what_goes_in_registers_with_it() {
+    // A first run that put gasho-hub on this computer keeps no machine as gasho-hub's.
+    let mut dashboard = Dashboard::new(mac(), None);
+    let mini = dashboard.add(destination("mini"));
+    read(
+        &mut dashboard,
+        RowId::Here,
+        Status {
+            hub: Some("1.110.3".into()),
+            web: Some("1.110.3".into()),
+            daemon: Some("1.110.2".into()),
+            ..bare(mac())
+        },
+    );
+    read(&mut dashboard, mini, bare(mac()));
+
+    assert_eq!(dashboard.hub(), Some(Target::Here));
+    assert_eq!(
+        cells(&dashboard, RowId::Here)[Column::Hub.index()],
+        installed("1.110.3")
+    );
+
+    assert_eq!(
+        dashboard.press(RowId::Here, Column::Desktop),
+        Some(Job::Install {
+            row: RowId::Here,
+            column: Column::Desktop,
+            destination: None,
+            hub: Some(Target::Here),
+        })
+    );
+    let senju = dashboard.press(mini, Column::Senju).expect("「インストール」 of Senju");
+    assert!(
+        matches!(
+            &senju,
+            Job::Install {
+                column: Column::Senju,
+                hub: Some(Target::Here),
+                ..
+            }
+        ),
+        "{senju:?}"
+    );
+
+    let daemon = dashboard
+        .press(mini, Column::Daemon)
+        .expect("「インストール」 of Daemon");
+    let next = dashboard.finished(&daemon, Ended::Finished(Ok(vec![])));
+    assert!(
+        matches!(next.as_slice(), [Job::Register { row, hub: Target::Here, .. }] if *row == mini),
+        "{next:?}"
+    );
 }
 
 #[test]
