@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "invariant.archive_matches_manifest": {
+      "verifier_symbols": {
+        "crate::release::tests::an_archive_whose_size_or_sha256_is_not_the_manifests_is_refused": {
+          "file": "src/release.rs",
+          "signature_hash": "a4211dfb38bcf1b77fc434b224bc9cc8e4b64daefbd2ee1a70783b7c3c1e9ce1",
+          "body_hash": "4705c65339392b045c2b21a6ab23f3ae29777195b44e0f8a0bd51b69f86eca79"
+        }
+      }
+    },
+    "invariant.failure_stays_on_its_machine": {
+      "verifier_symbols": {
+        "tests::dashboard::an_update_that_fails_says_so_on_its_cell_and_the_others_go_on": {
+          "file": "tests/dashboard.rs",
+          "signature_hash": "c7e82e2e058f6a1c0366aa840ec78406df2e71175fc0e996cf863bd9010f9762",
+          "body_hash": "df02f09a36f718af3c62d9db9030bfb35ab0e2521e2101a896d3b5895573506f"
+        },
+        "tests::flow::a_failure_on_one_machine_shows_on_its_row_and_the_others_go_on": {
+          "file": "tests/flow.rs",
+          "signature_hash": "786e236cbbcdb7df6a5a16cdb7000efa1a12e42d6807fafb658810ec932c0484",
+          "body_hash": "def94c887e6893803e7550e7e3e7e15620b5b5fcfac2cd1d0e474ee2da1e8f40"
+        },
+        "tests::flow::a_registration_failing_on_one_machine_leaves_the_others_registering": {
+          "file": "tests/flow.rs",
+          "signature_hash": "43c05a8df57196c59d8dd8daa77b92a7c96e4c1688eeea614f5aa222c4b667c3",
+          "body_hash": "f64e54895150068975433d93362aa3b070801eddb0f29c227b1a5aecb24fa57d"
+        },
+        "tests::install::a_failure_on_one_machine_is_its_own_and_the_others_go_on": {
+          "file": "tests/install.rs",
+          "signature_hash": "19c5ce2720bc0a0b67b996ba3af415128dcff167c860eeaf3eadce83b8e74bdf",
+          "body_hash": "be7e41ced05cd2fdd676fc7b07a9811f188fbfd8e08fe55b937994e71e3e3791"
+        }
+      }
+    },
+    "invariant.first_run_shown_once": {
+      "verifier_symbols": {
+        "tests::state::the_first_open_shows_the_title_and_one_after_done_the_dashboard": {
+          "file": "tests/state.rs",
+          "signature_hash": "966b39825078d45ed4b6528bd42db5dc1bff2884b54835788de9c5fe57ffa27b",
+          "body_hash": "1c6357e62fc1f9de3733e05b15fe6eab447843692b4e707d72da5b8729f56564"
+        }
+      }
+    },
+    "invariant.gpui_json_keeps_other_settings": {
+      "verifier_symbols": {
+        "tests::state::the_registration_goes_into_gpui_json_with_its_other_settings_kept": {
+          "file": "tests/state.rs",
+          "signature_hash": "82f90aeca61babe16f8dcf6ac3fe1021e0d08250270f1bae6c977da32c157c3a",
+          "body_hash": "fd7a2cb9257cebdec9c0c3683db6b4973c3a5c47b9558061f545d6e0f9a8b47e"
+        }
+      }
+    },
+    "invariant.gpui_not_replaced_while_it_updates_itself": {
+      "verifier_symbols": {
+        "tests::dashboard::over_http::gasho_gpui_is_not_replaced_while_it_replaces_itself": {
+          "file": "tests/dashboard.rs",
+          "signature_hash": "072ba56fff38cba53d0f1c4aca1721356a234fd6d41940e30dcc77e237d1d838",
+          "body_hash": "2a88c53288b85b26ec7a79d7bdce59399b86b3e37f936ab9aab8ad3b6c73c2e3"
+        }
+      }
+    },
+    "invariant.only_connected_destinations": {
+      "verifier_symbols": {
+        "tests::hosts::with_ssh::a_destination_ssh_has_not_connected_to_is_not_added": {
+          "file": "tests/hosts.rs",
+          "signature_hash": "96de9035630ecc16aa8a121f9fb2b5d7b7026fec1c1c25047351a54aea4739a0",
+          "body_hash": "5c102e0da478f7b84ba4efbb21414059ea5180b64c8895d2bbaaa475b3025902"
+        },
+        "tests::hosts::with_ssh::what_ssh_would_take_as_an_option_is_not_a_destination": {
+          "file": "tests/hosts.rs",
+          "signature_hash": "c60b7cf23af275043ba372e1c02282e6d37e991e1ff4213005f232acb24bc991",
+          "body_hash": "7fc760c76a14fd099c150efb9ee050aeb4ade06b5db9de8033884df0bb235d4f"
+        }
+      }
+    },
+    "invariant.windows_has_no_daemon_or_hub": {
+      "verifier_symbols": {
+        "tests::dashboard::what_does_not_go_on_a_machine_is_a_dash": {
+          "file": "tests/dashboard.rs",
+          "signature_hash": "c493032372cde7683c56040ee60bb3c4389539c4b5bd1ec489a7ac1d6a0fde7c",
+          "body_hash": "922119c08f3d8f3f684efa941039d213c767e45955dba0aaa96389e052cfb18e"
+        },
+        "tests::flow::a_machine_whose_answer_is_windows_is_windows": {
+          "file": "tests/flow.rs",
+          "signature_hash": "6aa1ab91d6ddcf5b4767ef4f1bdb9f6f4349a318eabdc2fc2dcedf2f099bfde1",
+          "body_hash": "15f50c0da85c3e07856dbc43a69433dc9e334da7aef614f92a257ce03a0c686a"
+        },
+        "tests::flow::a_windows_machine_is_not_a_row_of_daemon_or_hub": {
+          "file": "tests/flow.rs",
+          "signature_hash": "b4c56d9287b1452147b7602db32db15f89d4220aceff36fa4188a5ac30d985a2",
+          "body_hash": "b1da3f2205b3abc3f0c1e919b322b957d8b204c245da79d59502491bc0192ca2"
+        }
+      }
+    }
+  }
+}

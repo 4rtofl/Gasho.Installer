@@ -26,6 +26,8 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 
 ほかに、プログラム（`src/`・`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`）・`release.yml`・`scripts/`・`macos/scripts/` を変えた PR では、`release.yml` の試しが流れます（`native (<machine>)`・`pack`・`open (<machine>)`。下の「リリース」）。必須ではありませんが、`open (<machine>)` が落ちた PR は、その OS でウィンドウが開かないので、直してからマージします。
 
+CI の `ael`（下の「AEL」）も、すべての PR と main への push で流れます。必須のチェックではありません（2 週の様子見のあとに、必須にするかを別の Issue で決める。[4rtofl/Gasho.Epic#1200](https://github.com/4rtofl/Gasho.Epic/issues/1200)）。
+
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
 
 ## 手元で確かめる
@@ -48,6 +50,29 @@ gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed
 試す前にマージされたくないときは、Draft の PR（`gh pr create --draft`）で CI を回します。sub PR の自動マージは Draft を対象にしませんが、CI の `pull_request` は Draft でも走ります。手元でビルドするのは、利用者が頼んだときと、GitHub Actions が使えないときだけです。そのとき Linux で組むには、GPUI のために `sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev`（Debian・Ubuntu）が要ります。
 
 できたものが要るとき（画面を撮る、動きを確かめる）は、手元でビルドせず、PR の `release.yml` の試しの Artifact `release` を受け取ります（`gh run download <run> -R 4rtofl/Gasho.Installer -n release -D release`）。3 つの OS のアーカイブが入っています。
+
+## AEL
+
+`.ael/` に、このリポジトリの設計を [AEL](https://ael.sh/docs/)（Agentic Engineering Language。[0xff-ai/ael](https://github.com/0xff-ai/ael) の v0.3.0）の KCL で書いています。CI の `ael` の job が、LLM を呼ばずに、構文木でコードと突き合わせます（[4rtofl/Gasho.Epic#1200](https://github.com/4rtofl/Gasho.Epic/issues/1200)）。
+
+- `.ael/` の役割：主なコンポーネントとそのファイル（`impl.Bind` の `owns`）、禁じる依存（`forbids`）とその理由の Decision、いつも成り立つこと（Invariant）と、それを確かめる試験（`verified_by`）。確かめていないことは `impl.Gap` に書きます。`system.k` がコンポーネント、`intent.k` が Requirement・Invariant、`reasoning.k` が Decision です。文面は日本語で、ID・記号・glob は英語で書きます
+- `.ael/` を変える PR は、人のレビューに回ります。親の `bump:*` を問わず、Epic の PR で、CODEOWNERS の `*` の行の人の Approve を待ちます（[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md)）。CI の `ael check` に `--allow-spec-edit` を付けるのは、`.ael/` の変更を、それに合うコードと一緒に確かめるためで、受け入れたことにはなりません
+- エージェントは、コードや `.ael/` を触る前に、スキル ael-understand（`.claude/skills/` と `.agents/skills/`）で読みます。コードを変えるときは ael-code、`.ael/` を変えるときは ael-edit に従います。禁じた依存を破るコードは、`.ael/` を曲げて通さず、PR で知らせます
+- 手元の機械では `ael` を動かしません（入れるかは利用者が決める）。スキルの `ael map`・`ael contract` などは、`.ael/*.k` を読んで代え、確かめは CI に任せます。落ちたら `gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed` で読んで直します
+- 版は `.github/workflows/ci.yml` の `AEL_VERSION` の 1 か所にあります。job は、リリースの `ael-x86_64-unknown-linux-gnu.tar.gz` を `SHA256SUMS` で確かめてから使い、合わなければ落ちます
+- PR では `ael diff --base origin/<base> --fail-on-breaking HEAD`（base に `.ael/kcl.mod` が無い、初めて `.ael/` を入れる PR では、`--fail-on-breaking` を付けずに表示だけ）と `ael check --allow-spec-edit --incremental --base origin/<base> --strict`、main への push では `ael check --strict` を流します
+
+### pins を受け取る
+
+`code`・`verified_by` で記号に結ぶと、`.ael/ael.pins`（結んだ記号と試験のハッシュ）が要り、無いか古いと `ael check --strict` が落ちます。pins は `ael pin` でしか作れないので、`ael` の job の最後が、check が落ちても `ael pin` を流して、Artifact `ael-pins` に上げます。結び先（`.ael/` の `impl.Bind`）を足した・変えたときや、結んだ記号・試験を変えたときは、それを受け取ってコミットします。
+
+```sh
+gh run download <run の ID> -R 4rtofl/Gasho.Installer -n ael-pins -D "$TMPDIR/ael-pins"
+diff "$TMPDIR/ael-pins/ael.pins" .ael/ael.pins   # 結び先が意図どおりかを読む
+cp "$TMPDIR/ael-pins/ael.pins" .ael/ael.pins
+```
+
+届いたものと手元の差分を読み、意図しない記号や試験が増えた・変わったものが無いかを確かめてから、コミットします。結んだ試験を弱めた変更を、pins を作り直して通すことはしません。`.ael/ael.pins` の変更も `.ael/` の変更なので、人のレビューに回ります。
 
 ## リリース
 

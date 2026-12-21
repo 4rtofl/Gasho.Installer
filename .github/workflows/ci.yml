@@ -8,6 +8,7 @@
 # with each platform's own libraries (Wayland and X11 on Linux, Metal on macOS, DirectX on Windows), so a build on one
 # says little about the others. That the program of a release opens its window is checked by release.yml, which a
 # pull request changing the program runs as a trial.
+# And the design in .ael/ against the code (the job ael, below).
 #
 # The jobs keep their target/ with Swatinem/rust-cache: only a run on main saves it, and a pull request reads main's.
 name: CI
@@ -94,3 +95,74 @@ jobs:
       - run: node --test scripts/*.test.ts
       - run: sh -n scripts/linux-deps.sh
       - run: for f in macos/scripts/*.sh; do bash -n "$f"; done
+
+  # The design in .ael/ (AEL, 0xff-ai/ael), checked against the code by `ael check`, without a model call: the
+  # components and their files, the dependencies they forbid and why, and the tests bound to what always holds
+  # (4rtofl/Gasho.Epic#1200). Not among main's required checks: whether it becomes one is decided after two weeks of it.
+  # On a pull request, `--allow-spec-edit` lets a change to .ael/ be checked with the code it goes with: whether the
+  # change is accepted is decided by the review of the Epic's PR, by a person, not here.
+  ael:
+    name: ael
+    runs-on: ubuntu-latest
+    env:
+      # The one place of AEL's version.
+      AEL_VERSION: v0.3.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # ael check and ael diff read the base's .ael/ from Git.
+          fetch-depth: 0
+      # AEL's own release, checked against its SHA256SUMS before it runs: a file whose hash is not the one listed fails
+      # the job here.
+      - id: install
+        name: Install ael
+        run: |
+          set -euo pipefail
+          archive=ael-x86_64-unknown-linux-gnu.tar.gz
+          dir="$RUNNER_TEMP/ael"
+          mkdir -p "$dir"
+          cd "$dir"
+          base="https://github.com/0xff-ai/ael/releases/download/$AEL_VERSION"
+          curl -fsSL --retry 3 -o "$archive" "$base/$archive"
+          curl -fsSL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
+          line=$(grep -E "^[0-9a-f]{64}  $archive\$" SHA256SUMS) || { echo "::error::SHA256SUMS lists no $archive"; exit 1; }
+          echo "$line" | sha256sum --check --strict -
+          tar -xzf "$archive" ael
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/ael" --version
+      - name: ael diff (pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
+          git merge-base --is-ancestor "origin/$BASE" HEAD
+          # A base without .ael/ (the pull request that first brings it in) makes --fail-on-breaking always fail, as
+          # it counts what kcl.mod's `[ael] ignore` names as added ignore patterns: there the diff is only shown, and
+          # whether the first spec is accepted is decided by the review of the Epic's PR, by a person.
+          if git cat-file -e "origin/$BASE:.ael/kcl.mod" 2>/dev/null; then
+            ael diff --base "origin/$BASE" --fail-on-breaking HEAD
+          else
+            ael diff --base "origin/$BASE" HEAD
+          fi
+      - name: ael check (pull request)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.base_ref }}
+        run: ael check --allow-spec-edit --incremental --base "origin/$BASE" --strict < /dev/null
+      - name: ael check (main)
+        if: github.event_name == 'push'
+        run: ael check --strict < /dev/null
+      # The pins (.ael/ael.pins: the hashes of the bound symbols and tests) can only be made by `ael pin`, and no one
+      # runs ael on their own computer: this writes them again from this run's tree, even when a check above failed, for
+      # `gh run download <run> -n ael-pins` (CONTRIBUTING.md の「AEL」).
+      - name: ael pin
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        run: ael pin < /dev/null
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: ael-pins
+          path: .ael/ael.pins
+          if-no-files-found: warn
