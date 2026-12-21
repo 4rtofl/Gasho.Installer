@@ -6,29 +6,31 @@ SPDX-License-Identifier: MPL-2.0
 
 # Gasho.Installer
 
-[Gasho](https://github.com/4rtofl/Gasho.Epic) の GUI のインストーラーです。Windows・macOS・Linux で動くネイティブアプリで、インストーラーを動かした機械に Gasho のアプリ（Gasho.GPUI）を、サーバーに gasho-hub・gasho-web・gasho-daemon を入れます。
+[Gasho](https://github.com/4rtofl/Gasho.Epic) の GUI のインストーラーです。Windows・macOS・Linux で動くネイティブアプリで、インストーラーを動かした機械に Gasho のアプリ（Gasho.GPUI）を、その機械かサーバーに gasho-hub・gasho-web・gasho-daemon を入れます。
 
 初めて開くと、次の 0〜4 の順に Gasho を入れます（[4rtofl/Gasho.Epic#1118](https://github.com/4rtofl/Gasho.Epic/issues/1118)）。4 で「完了」を押すと、ダッシュボードを開きます。そのあとは、開くとダッシュボードが出ます（[4rtofl/Gasho.Epic#1119](https://github.com/4rtofl/Gasho.Epic/issues/1119)）。
 
 | 手順 | 入れるもの | 入れる先 |
 |---|---|---|
 | 0 タイトル | — | — |
-| 1 Daemon | gasho-daemon | 選んだサーバー（何台でも） |
-| 2 Hub | gasho-hub と gasho-web | 選んだサーバー 1 台 |
+| 1 Daemon | gasho-daemon | このコンピューターか、選んだサーバー（何台でも） |
+| 2 Hub | gasho-hub と gasho-web | このコンピューターか、選んだサーバーの 1 台 |
 | 3 Desktop | Gasho.GPUI | このコンピューター |
 | 4 Senju（Beta） | gasho-senju | 選んだ機器（入れずに完了してもよい） |
 
+- 1・2・4 の一覧の先頭は「このコンピューター」です。このコンピューターには SSH を使わず、手元の sh で同じ install.sh を流します（[4rtofl/Gasho.Epic#1190](https://github.com/4rtofl/Gasho.Epic/issues/1190)）
 - サーバーには、その OS の `ssh` で入ります。ssh-agent と `~/.ssh/config` の鍵でつなぎ、パスワードは聞きません（`BatchMode=yes`）。一覧に出すのは、`~/.ssh/config` の `Host` と known_hosts の行き先のうち、一度接続したことのあるものです。「＋」で足せるのも、一度接続したことのある行き先だけです
 - サーバーでは、`https://gasho.4rtofl.org/<daemon・hub・senju>/install.sh` を流します。gasho-daemon・Gasho.GPUI・gasho-senju は、2 の gasho-hub が出す登録コード（`gasho-hub pair`）で、その gasho-hub に登録します
+- gasho-hub をこのコンピューターに入れたときは、`gasho-hub pair` を手元の sh で流します。このコンピューターは `127.0.0.1` の gasho-hub・gasho-web に、サーバーは、そのサーバーの `SSH_CONNECTION` の先頭（インストーラーの ssh の接続元の住所）の gasho-web に登録します
 - Gasho.GPUI と、このコンピューターが Windows のときの gasho-senju は、`https://gasho.4rtofl.org/<gpui・senju>/latest.json` のアーカイブを、大きさと SHA-256 を確かめたうえで展開します
-- Windows の機器は、1 と 2 の行に出しません（gasho-daemon と gasho-hub は Windows 向けがない）
+- Windows の機器は、1 と 2 の行に出しません（gasho-daemon と gasho-hub は Windows 向けがない）。このコンピューターが Windows のときは、1 と 2 の「このコンピューター」の行に、入れられないことを出します
 - 「完了」を押したことは、設定の置き場の `gasho/installer.json` に書きます（macOS は `~/Library/Application Support`、Linux は `$XDG_CONFIG_HOME` か `~/.config`、Windows は `%APPDATA%`。`GASHO_INSTALLER_CONFIG` で置き場のファイルを変えられる）
 
 ### ダッシュボード
 
 マシンを行、Hub・Daemon・Desktop アプリ・Senju・Claude Code を列にした表です。セルは、入っている版・「インストール」・入れられない（—）・新しい版（→ <版>）のどれかです。上の帯に、インストーラーの版とチャネル（Beta）と「更新を調べる」を出します。
 
-- 行は、このコンピューターと、初回で「接続する」が通ったマシンと、「マシンを足す」で足したマシンです。足したマシンと Hub のマシンは `installer.json` の `machines`・`hub` に書きます
+- 行は、このコンピューターと、初回で「接続する」が通ったマシンと、「マシンを足す」で足したマシンです。足したマシンと Hub のマシンは `installer.json` の `machines`・`hub` に書きます。Hub がこのコンピューターにあるときは `hub` に書かず、このコンピューターを読んで gasho-hub があれば、それを Hub にします（`hub` が無いときは、このコンピューター、ほかのマシンの順に、gasho-hub のある最初の行）
 - 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-web`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、インストーラーが入れたときに、置き場に `version` を書いて読みます
 - 「インストール」は、初回と同じ install.sh を流します。Daemon を入れたマシンは、Hub のマシンで `gasho-hub pair` を流して出た登録コードで、Gasho サーバーに登録します。Claude Code は `https://claude.ai/install.sh` を bash で流します
 - Claude Code の列は、Daemon のあるマシンにだけ出します。入っていて誰もログインしていない（`~/.claude.json` に `oauthAccount` が無い。Linux では `~/.claude/.credentials.json` も見る）と「ログインする」を出し、押すとこのコンピューターの端末（macOS は Terminal、Linux は最初に見つかった端末、Windows は cmd）で、`ssh -t <行き先> claude` を開きます。インストーラーのウィンドウが前に戻ると、その行を読み直します

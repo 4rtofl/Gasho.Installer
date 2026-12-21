@@ -8,7 +8,7 @@
 //! its own sh, but for Windows, which has none, and Gasho.GPUI, whose program says no version.
 
 use crate::release;
-use crate::ssh::{self, Ssh};
+use crate::ssh::Ssh;
 use crate::system::{self, System, probe_lines};
 
 /// Claude Code on a machine.
@@ -116,8 +116,8 @@ pub fn read(ssh: &Ssh, destination: &str) -> Result<Status, String> {
     )
 }
 
-/// What is on this computer.
-pub fn read_here() -> Result<Status, String> {
+/// What is on this computer, read with its sh.
+pub fn read_here(ssh: &Ssh) -> Result<Status, String> {
     let here = System::here();
     let mut status = if cfg!(windows) {
         Status {
@@ -130,7 +130,7 @@ pub fn read_here() -> Result<Status, String> {
             claude: None,
         }
     } else {
-        let output = ssh::run_here(SCRIPT)?;
+        let output = ssh.run_here(SCRIPT)?;
         let status = parse(
             output.status.success(),
             &String::from_utf8_lossy(&output.stdout),

@@ -207,7 +207,8 @@ impl Installer {
             Some(next) => self.go(Screen::Step(next), cx),
             None => {
                 let machines = self.flow.reached();
-                let hub = self.flow.hub().map(|hub| hub.name.clone());
+                // gasho-hub on this computer is not kept: the dashboard finds it reading this computer.
+                let hub = self.flow.hub().and_then(|hub| hub.name().map(str::to_owned));
                 if let Some(path) = &self.saved
                     && let Err(e) = state::finish(path, machines.clone(), hub.clone())
                 {
@@ -279,7 +280,7 @@ impl Installer {
     /// Keeps the dashboard's machines and the one gasho-hub is on, when they changed.
     fn keep(&mut self) {
         let machines = self.dashboard.names();
-        let hub = self.dashboard.hub().map(|hub| hub.name.clone());
+        let hub = self.dashboard.hub().and_then(|hub| hub.name().map(str::to_owned));
         if self.kept == (machines.clone(), hub.clone()) {
             return;
         }

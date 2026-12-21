@@ -3,20 +3,23 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The system's `ssh` and `ssh-keygen`. ssh connects with the keys of ssh-agent and `~/.ssh/config`, and is never let
-//! ask for a password or to trust a host key it has not seen (BatchMode): the installer has no terminal to ask in.
+//! ask for a password or to trust a host key it has not seen (BatchMode): the installer has no terminal to ask in. And
+//! this computer's sh, which runs this computer's work as ssh runs a machine's.
 
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 
-/// The programs and the config the installer runs ssh with.
+/// The programs and the config the installer runs ssh with, and the sh it runs this computer's work with.
 #[derive(Debug, Clone)]
 pub struct Ssh {
     pub program: PathBuf,
     pub keygen: PathBuf,
     /// The config ssh reads (`-F`): `~/.ssh/config` when `None`.
     pub config: Option<PathBuf>,
+    /// This computer's sh ([`Ssh::run_here`]).
+    pub shell: PathBuf,
 }
 
 impl Default for Ssh {
@@ -25,6 +28,7 @@ impl Default for Ssh {
             program: "ssh".into(),
             keygen: "ssh-keygen".into(),
             config: None,
+            shell: "sh".into(),
         }
     }
 }
@@ -154,13 +158,13 @@ impl Ssh {
             .args(["sh", "-s"]);
         run_with(command, script, "ssh")
     }
-}
 
-/// Runs `script` with this computer's sh, as [`Ssh::run`] does on a machine.
-pub fn run_here(script: &str) -> Result<Output, String> {
-    let mut command = command("sh");
-    command.arg("-s");
-    run_with(command, script, "sh")
+    /// Runs `script` with this computer's sh, as [`Ssh::run`] does on a machine.
+    pub fn run_here(&self, script: &str) -> Result<Output, String> {
+        let mut command = command(&self.shell);
+        command.arg("-s");
+        run_with(command, script, "sh")
+    }
 }
 
 fn run_with(mut command: Command, script: &str, name: &str) -> Result<Output, String> {
