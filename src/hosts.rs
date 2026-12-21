@@ -258,6 +258,20 @@ pub fn list(ssh: &Ssh, home: &Path) -> Vec<Destination> {
     found
 }
 
+/// A destination kept by its name ([`crate::state::Saved::machines`]), as ssh says it connects now: its config may
+/// have changed since. A name ssh cannot read its config for is left as it is, for ssh to say why when it connects.
+pub fn destination(ssh: &Ssh, name: &str) -> Destination {
+    match ssh.resolve(name) {
+        Ok(resolved) => Destination::new(name, &resolved),
+        Err(_) => Destination {
+            name: name.to_owned(),
+            user: String::new(),
+            hostname: name.to_owned(),
+            port: 22,
+        },
+    }
+}
+
 /// Why 「＋」 does not add a destination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddError {

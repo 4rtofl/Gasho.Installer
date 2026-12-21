@@ -93,10 +93,11 @@ fn os_release_name(text: &str) -> Option<String> {
     })
 }
 
-/// What 「接続する」 runs with sh on a machine: `key=value` lines of what it is. It is in braces so that sh reads it
-/// whole before running it.
-pub const PROBE: &str = r#"{
-kernel=$(uname -s 2>/dev/null)
+/// The lines of sh that print `key=value` lines of what a machine is: [`PROBE`] and [`crate::status::SCRIPT`] run
+/// them.
+macro_rules! probe_lines {
+    () => {
+        r#"kernel=$(uname -s 2>/dev/null)
 echo "kernel=$kernel"
 echo "arch=$(uname -m 2>/dev/null)"
 case "$kernel" in
@@ -114,8 +115,14 @@ case "$kernel" in
     done
     echo "desktop=$desktop" ;;
 esac
+"#
+    };
 }
-"#;
+pub(crate) use probe_lines;
+
+/// What 「接続する」 runs with sh on a machine: `key=value` lines of what it is. It is in braces so that sh reads it
+/// whole before running it.
+pub const PROBE: &str = concat!("{\n", probe_lines!(), "}\n");
 
 /// The machine [`PROBE`]'s answer says. Windows has no sh: its OpenSSH server runs the command with cmd.exe or
 /// PowerShell, which say they do not know `'sh'`, in quotes whatever their language and code page (the rest of a

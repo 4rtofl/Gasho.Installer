@@ -2,21 +2,28 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! What the installer's first run does, without its window (the program's `src/ui/` draws it):
+//! What the installer does, without its window (the program's `src/ui/` draws it):
 //!
-//! - [`flow`]: the steps 1 to 4, the rows they show and what a press starts
+//! - [`flow`]: the first run's steps 1 to 4, the rows they show and what a press starts
+//! - [`dashboard`]: the table that opens after the first run, of each machine and what is on it
+//! - [`status`]: what is on a machine, and the versions, read over ssh
 //! - [`hosts`] and [`ssh`]: the SSH destinations to list and add, through the system's `ssh`
 //! - [`system`]: what a machine is (its OS, its CPU, whether it has a desktop)
-//! - [`install`]: the work on a machine (gasho-daemon, gasho-hub, the registration, gasho-senju) and running it
+//! - [`install`]: the work on a machine (gasho-daemon, gasho-hub, the registration, gasho-senju, Claude Code) and
+//!   running it
 //! - [`release`]: Gasho.GPUI's and Gasho.Senju's archives, fetched, checked and unpacked on this computer
 //! - [`state`]: what the installer keeps between runs, and gpui.json, which it writes for Gasho.GPUI
+//! - [`terminal`]: a terminal on this computer, to log in to Claude Code on a machine
 //! - [`title`]: the title's animation, frame by frame
 
+pub mod dashboard;
 pub mod flow;
 pub mod hosts;
 pub mod install;
 pub mod release;
 pub mod ssh;
 pub mod state;
+pub mod status;
 pub mod system;
+pub mod terminal;
 pub mod title;

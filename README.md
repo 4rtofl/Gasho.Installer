@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 [Gasho](https://github.com/4rtofl/Gasho.Epic) の GUI のインストーラーです。Windows・macOS・Linux で動くネイティブアプリで、インストーラーを動かした機械に Gasho のアプリ（Gasho.GPUI）を、サーバーに gasho-hub・gasho-web・gasho-daemon を入れます。
 
-初めて開くと、次の 0〜4 の順に Gasho を入れます。4 で「完了」を押したあとは、開いても 0〜4 を出しません（[4rtofl/Gasho.Epic#1118](https://github.com/4rtofl/Gasho.Epic/issues/1118)）。そのあとに出す画面（ダッシュボード）は [4rtofl/Gasho.Epic#1119](https://github.com/4rtofl/Gasho.Epic/issues/1119) で作ります。
+初めて開くと、次の 0〜4 の順に Gasho を入れます（[4rtofl/Gasho.Epic#1118](https://github.com/4rtofl/Gasho.Epic/issues/1118)）。4 で「完了」を押すと、ダッシュボードを開きます。そのあとは、開くとダッシュボードが出ます（[4rtofl/Gasho.Epic#1119](https://github.com/4rtofl/Gasho.Epic/issues/1119)）。
 
 | 手順 | 入れるもの | 入れる先 |
 |---|---|---|
@@ -23,6 +23,17 @@ SPDX-License-Identifier: MPL-2.0
 - Gasho.GPUI と、このコンピューターが Windows のときの gasho-senju は、`https://gasho.4rtofl.org/<gpui・senju>/latest.json` のアーカイブを、大きさと SHA-256 を確かめたうえで展開します
 - Windows の機器は、1 と 2 の行に出しません（gasho-daemon と gasho-hub は Windows 向けがない）
 - 「完了」を押したことは、設定の置き場の `gasho/installer.json` に書きます（macOS は `~/Library/Application Support`、Linux は `$XDG_CONFIG_HOME` か `~/.config`、Windows は `%APPDATA%`。`GASHO_INSTALLER_CONFIG` で置き場のファイルを変えられる）
+
+### ダッシュボード
+
+マシンを行、Hub・Daemon・Desktop アプリ・Senju・Claude Code を列にした表です。セルは、入っている版・「インストール」・入れられない（—）のどれかです。上の帯に、インストーラーの版とチャネル（Beta）を出します。
+
+- 行は、このコンピューターと、初回で「接続する」が通ったマシンと、「マシンを足す」で足したマシンです。足したマシンと Hub のマシンは `installer.json` の `machines`・`hub` に書きます
+- 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、インストーラーが入れたときに、置き場に `version` を書いて読みます
+- 「インストール」は、初回と同じ install.sh を流します。Daemon を入れたマシンは、Hub のマシンで `gasho-hub pair` を流して出た登録コードで、Gasho サーバーに登録します。Claude Code は `https://claude.ai/install.sh` を bash で流します
+- Claude Code の列は、Daemon のあるマシンにだけ出します。入っていて誰もログインしていない（`~/.claude.json` に `oauthAccount` が無い。Linux では `~/.claude/.credentials.json` も見る）と「ログインする」を出し、押すとこのコンピューターの端末（macOS は Terminal、Linux は最初に見つかった端末、Windows は cmd）で、`ssh -t <行き先> claude` を開きます。インストーラーのウィンドウが前に戻ると、その行を読み直します
+- 「—」にするのは、Hub のないマシンの Hub、Windows のマシンの Hub と Daemon、画面の無いマシンと Windows のマシンの Senju、このコンピューターのほかの Desktop アプリ、Daemon の無いマシンの Claude Code です
+- 「マシンを足す」で足せるのは、初回の「＋」と同じく、一度接続したことのある行き先だけです。1 台が読めない・入れられないときは、その行に出て、ほかの行はそのままです
 
 ## 入れ方
 
@@ -39,8 +50,8 @@ Linux では、X11 か Wayland のデスクトップの上で開きます。デ�
 ## 作り
 
 - [GPUI](https://www.gpui.rs/) と、その部品の [egpui](https://crates.io/crates/egpui) で描きます。版は Gasho.GPUI と同じで、色も Gasho.GPUI のもの（`src/theme.rs`）です
-- `src/lib.rs` の下：画面を持たない初回の流れ。手順と行と押したときの仕事（`flow.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
-- `src/ui/`：ウィンドウの画面（タイトル・手順 1〜4・「完了」のあと）。手順 3 の画像は `src/assets/gpui-home.png`
+- `src/lib.rs` の下：画面を持たない初回の流れとダッシュボード。手順と行と押したときの仕事（`flow.rs`）、ダッシュボードの表と押したときの仕事（`dashboard.rs`）、マシンに入っているものと版（`status.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、「ログインする」の端末（`terminal.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
+- `src/ui/`：ウィンドウの画面（タイトル・手順 1〜4・ダッシュボード）。手順 3 の画像は `src/assets/gpui-home.png`
 - `src/main.rs`：ウィンドウを開く。`gasho-installer --version` は版を出す。`GASHO_INSTALLER_QUIT_WHEN_OPEN=1` を付けると、ウィンドウが描かれたところで `gasho-installer: the window opened` と出して終わる（リリースの確かめが使う）
 - `macos/scripts/`：`Gasho Installer.app` の組み立て（`bundle.sh`）・署名（`sign.sh`）・公証（`notarize.sh`）
 - `scripts/`：リリースの組み立て・詰め・確かめ・公開（Node.js 24。npm のパッケージは使わない）

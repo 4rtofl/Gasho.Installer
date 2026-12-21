@@ -9,7 +9,7 @@
 //! - Gasho.GPUI goes in `~/.local/share/gasho/gpui/` (`$XDG_DATA_HOME`), with the command `~/.local/bin/gasho-gpui`
 //!   and, on Linux, its entry among the desktop's applications; on Windows in
 //!   `%LOCALAPPDATA%\Programs\gasho-gpui\`. It is registered with gasho-hub as a browser is, and the registration is
-//!   written into its gpui.json.
+//!   written into its gpui.json. Its version is written beside it ([`GPUI_VERSION`]): its program says none.
 //! - Senju on Windows goes in `%LOCALAPPDATA%\Programs\gasho-senju\`, registers itself, and starts at each logon
 //!   (Senju's install.sh does all this on the others: [`crate::install::senju`]).
 
@@ -114,8 +114,8 @@ pub fn check(bytes: &[u8], archive: &Archive) -> Result<(), String> {
     Ok(())
 }
 
-/// The archive of `platform` of the latest release at `releases`, checked.
-fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(Archive, Vec<u8>), String> {
+/// The version and the archive of `platform` of the latest release at `releases`, checked.
+fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(String, Archive, Vec<u8>), String> {
     let manifest = manifest(agent, releases)?;
     let archive = manifest.platforms.get(platform).cloned().ok_or_else(|| {
         format!(
@@ -129,7 +129,7 @@ fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(Archive
         archive.size + 1,
     )?;
     check(&bytes, &archive)?;
-    Ok((archive, bytes))
+    Ok((manifest.version, archive, bytes))
 }
 
 /// Unpacks an archive (`.zip`, else `.tar.gz`) into `dir`, in place of what is there: into a folder beside it first,
@@ -192,12 +192,22 @@ pub fn gpui_dir() -> Result<PathBuf, String> {
     Ok(data.join("gasho").join("gpui"))
 }
 
+/// The file in Gasho.GPUI's folder that says the version the installer put in.
+pub const GPUI_VERSION: &str = "version";
+
 /// Gasho.GPUI's program on this computer, once it is in.
 pub fn gpui_program() -> Option<PathBuf> {
     let program = gpui_dir()
         .ok()?
         .join(if cfg!(windows) { "gasho-gpui.exe" } else { "gasho-gpui" });
     program.is_file().then_some(program)
+}
+
+/// The version of Gasho.GPUI on this computer, once it is in: empty when no [`GPUI_VERSION`] says it.
+pub fn gpui_version() -> Option<String> {
+    gpui_program()?;
+    let said = fs::read_to_string(gpui_dir().ok()?.join(GPUI_VERSION)).unwrap_or_default();
+    Some(said.trim().to_owned())
 }
 
 /// This computer's name, as gasho-hub shows the device.
@@ -323,11 +333,13 @@ fn settle(_program: &Path) -> Result<(), String> {
 pub fn gpui(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String> {
     let platform = this_platform().ok_or_else(|| "この機器向けの Gasho.GPUI はありません".to_owned())?;
     let agent = agent();
-    let (archive, bytes) = fetch(&agent, GPUI, platform)?;
+    let (version, archive, bytes) = fetch(&agent, GPUI, platform)?;
     let dir = gpui_dir()?;
     unpack(&bytes, &archive.file, &dir)?;
     let program = gpui_program().ok_or_else(|| format!("{} に gasho-gpui がありません", archive.file))?;
     settle(&program)?;
+    let said = dir.join(GPUI_VERSION);
+    fs::write(&said, format!("{version}\n")).map_err(|e| format!("{} を書けません: {e}", said.display()))?;
 
     let code = install::pair_code(ssh, &hub.name)?;
     let registration = pair(&agent, &install::hub_url(hub), &code)?;
@@ -336,12 +348,29 @@ pub fn gpui(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String> {
     Ok(Vec::new())
 }
 
+/// The version of Senju on this computer, a Windows one, once it is in: what `gasho-senju.exe version` says
+/// (`gasho-senju 1.2.0`).
+pub fn senju_windows_version() -> Option<String> {
+    let program = windows_programs("gasho-senju").ok()?.join("gasho-senju.exe");
+    if !program.is_file() {
+        return None;
+    }
+    let output = ssh::command(&program)
+        .arg("version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    Some(said.split_whitespace().last().unwrap_or_default().to_owned())
+}
+
 /// Senju on this computer, a Windows one, registered with gasho-hub on `hub`. It starts at each logon from the
 /// user's `Run` key: a task of the Task Scheduler that runs at logon needs an administrator, and Senju must not run as
 /// one.
 pub fn senju_windows(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String> {
     let agent = agent();
-    let (archive, bytes) = fetch(&agent, SENJU, "windows-x64")?;
+    let (_, archive, bytes) = fetch(&agent, SENJU, "windows-x64")?;
     let dir = windows_programs("gasho-senju")?;
     unpack(&bytes, &archive.file, &dir)?;
     let program = dir.join("gasho-senju.exe");

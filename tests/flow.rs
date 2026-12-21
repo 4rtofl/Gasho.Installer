@@ -151,3 +151,18 @@ fn a_registration_failing_on_one_machine_leaves_the_others_registering() {
     );
     assert!(flow.ready(Step::Hub));
 }
+
+#[test]
+fn the_dashboard_keeps_the_machines_ssh_reached_and_the_one_the_hub_went_on() {
+    let mut flow = connected(&[("studio", linux()), ("gpu-box", linux())]);
+    // Listed, never connected to.
+    flow.add(destination("old-box"));
+    let failed = flow.add(destination("gone"));
+    flow.connect(failed);
+    flow.probed(failed, Err("ssh: Could not resolve hostname gone".into()));
+    let hub = flow.install(Step::Hub, RowId::Machine(0)).unwrap();
+    flow.finished(&hub, Ok(vec![]));
+
+    assert_eq!(flow.reached(), ["studio", "gpu-box"]);
+    assert_eq!(flow.hub().map(|hub| hub.name.as_str()), Some("studio"));
+}

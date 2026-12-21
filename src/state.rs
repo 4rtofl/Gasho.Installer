@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! What the installer keeps between runs (`installer.json`), and the registration it writes into Gasho.GPUI's
+//! What the installer keeps between runs (`installer.json`): whether the first run is done, and the machines of the
+//! dashboard. Also the registration it writes into Gasho.GPUI's
 //! `gpui.json`. Both are in the folder `gasho` of the user's settings, as Gasho.GPUI's `config::resolve_path` puts
 //! gpui.json.
 
@@ -22,9 +23,16 @@ pub const GPUI_PATH_VAR: &str = "GASHO_GPUI_CONFIG";
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Saved {
-    /// 「完了」 of step 4 was pressed: a run after it does not show 0 to 4 again.
+    /// 「完了」 of step 4 was pressed: a run after it opens on the dashboard.
     #[serde(default)]
     pub first_run_done: bool,
+    /// The machines of the dashboard, as ssh is given them: those the first run reached and those 「マシンを足す」
+    /// added. A file of an installer before the dashboard has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub machines: Vec<String>,
+    /// The machine gasho-hub is on, of [`Saved::machines`]: the one registrations get their codes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
     /// What a later installer wrote, kept as it is.
     #[serde(flatten)]
     pub rest: Map<String, Value>,
@@ -102,10 +110,27 @@ pub fn save(path: &Path, saved: &Saved) -> io::Result<()> {
     write(path, &json, false)
 }
 
-/// Keeps that 「完了」 was pressed. A file that cannot be read is written again.
-pub fn finish(path: &Path) -> io::Result<()> {
+/// Keeps that 「完了」 was pressed, with the machines the first run reached and the one gasho-hub went on. A file that
+/// cannot be read is written again.
+pub fn finish(path: &Path, machines: Vec<String>, hub: Option<String>) -> io::Result<()> {
+    change(path, |saved| {
+        saved.first_run_done = true;
+        saved.machines = machines;
+        saved.hub = hub;
+    })
+}
+
+/// Keeps the dashboard's machines and the one gasho-hub is on.
+pub fn keep(path: &Path, machines: Vec<String>, hub: Option<String>) -> io::Result<()> {
+    change(path, |saved| {
+        saved.machines = machines;
+        saved.hub = hub;
+    })
+}
+
+fn change(path: &Path, edit: impl FnOnce(&mut Saved)) -> io::Result<()> {
     let mut saved = load(path).unwrap_or_default();
-    saved.first_run_done = true;
+    edit(&mut saved);
     save(path, &saved)
 }
 

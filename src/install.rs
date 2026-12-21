@@ -2,24 +2,29 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! The work on a machine, as scripts for sh that ssh runs there: gasho-daemon (`/daemon/install.sh`), gasho-hub with
-//! gasho-web (`/hub/install.sh`), the registration of a gasho-daemon with a code of `gasho-hub pair`, and Senju
-//! (`/senju/install.sh`). An install.sh is fetched to a file before it runs: `curl … | sh` would run an empty script,
+//! The work on a machine, as scripts for sh that ssh runs there (or this computer's sh, for this computer):
+//! gasho-daemon (`/daemon/install.sh`), gasho-hub with gasho-web (`/hub/install.sh`), the registration of a
+//! gasho-daemon with a code of `gasho-hub pair`, Senju (`/senju/install.sh`), and Claude Code (its install.sh, run with
+//! bash as its page says). An install.sh is fetched to a file before it runs: `curl … | sh` would run an empty script,
 //! and succeed, when the fetch fails.
 //!
-//! [`run`] runs a [`Job`] of the flow; the program runs each on a thread of its own.
+//! [`run`] runs a [`Job`] of the flow, and [`run_dashboard`] one of the dashboard; the program runs each on a thread of
+//! its own.
 
 use std::process::Output;
 use std::sync::Mutex;
 
+use crate::dashboard::{self, Column};
 use crate::flow::{Job, Target};
 use crate::hosts::Destination;
-use crate::release;
 use crate::ssh::{self, Ssh};
 use crate::system::{self, System};
+use crate::{release, status};
 
 /// Where Gasho's releases are.
 pub const RELEASES: &str = "https://gasho.4rtofl.org";
+/// Claude Code's install.sh, which puts it in `~/.local/bin/claude`.
+pub const CLAUDE: &str = "https://claude.ai/install.sh";
 /// What a script prints when the machine's services stop as its user logs out: Linux without
 /// `loginctl enable-linger`, which only an administrator may turn on where polkit does not let the user.
 pub const LINGER_OFF: &str = "gasho-installer: linger=no";
@@ -66,13 +71,26 @@ fi
 /// to lingering. It is in braces so that sh reads it whole before it runs any of it, and what it runs reads no more of
 /// it.
 pub fn fetch_and_run(url: &str, args: &str, services: bool) -> String {
+    fetch_and_run_with("sh", url, args, services)
+}
+
+/// [`fetch_and_run`], with `shell` running the install.sh.
+fn fetch_and_run_with(shell: &str, url: &str, args: &str, services: bool) -> String {
     format!(
         "{{\nf=$(mktemp) || exit 1\ntrap 'rm -f \"$f\"' EXIT\n\
          curl -fsSL {url} -o \"$f\" || {{ echo \"could not fetch {url}\" >&2; exit 1; }}\n\
-         sh \"$f\" {args} </dev/null || exit $?\n{linger}}}\n",
+         {shell} \"$f\" {args} </dev/null || exit $?\n{linger}}}\n",
         url = quote(url),
         linger = if services { LINGER } else { "" },
     )
+}
+
+/// Runs `script` on `destination`, or on this computer when `None`.
+fn run_on(ssh: &Ssh, destination: Option<&str>, script: &str) -> Result<Output, String> {
+    match destination {
+        Some(destination) => ssh.run(destination, script),
+        None => ssh::run_here(script),
+    }
 }
 
 /// A script that runs one of the user's commands in `~/.local/bin`, where Gasho's install.sh puts them, with `args`
@@ -102,10 +120,10 @@ pub fn outcome(output: &Output) -> Result<Vec<String>, String> {
     Ok(notes)
 }
 
-/// gasho-daemon on `destination`. It is registered with gasho-hub after ([`register`]).
-pub fn daemon(ssh: &Ssh, destination: &str) -> Result<Vec<String>, String> {
+/// gasho-daemon on `destination` (this computer when `None`). It is registered with gasho-hub after ([`register`]).
+pub fn daemon(ssh: &Ssh, destination: Option<&str>) -> Result<Vec<String>, String> {
     let script = fetch_and_run(&format!("{RELEASES}/daemon/install.sh"), "", true);
-    outcome(&ssh.run(destination, &script)?)
+    outcome(&run_on(ssh, destination, &script)?)
 }
 
 /// gasho-hub on `destination`, and gasho-web, which its install.sh puts in after it.
@@ -135,12 +153,13 @@ pub fn pair_code(ssh: &Ssh, hub: &str) -> Result<String, String> {
         .ok_or_else(|| "gasho-hub pair が登録コードを出しませんでした".to_owned())
 }
 
-/// Registers the gasho-daemon on `destination` with gasho-hub on `hub`, through gasho-web at `server`.
-pub fn register(ssh: &Ssh, destination: &str, hub: &str, server: &str) -> Result<Vec<String>, String> {
+/// Registers the gasho-daemon on `destination` (this computer when `None`) with gasho-hub on `hub`, through gasho-web
+/// at `server`.
+pub fn register(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -> Result<Vec<String>, String> {
     let code = pair_code(ssh, hub)?;
     let args = format!("register --server {} --code {}", quote(server), quote(&code));
     let script = command_script("gasho-daemon", &args);
-    outcome(&ssh.run(destination, &script)?)
+    outcome(&run_on(ssh, destination, &script)?)
 }
 
 /// Senju on `destination` (this computer when `None`, but for Windows: [`release::senju_windows`]), registered with
@@ -149,11 +168,14 @@ pub fn senju(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -> R
     let code = pair_code(ssh, hub)?;
     let args = format!("--server {} --code {}", quote(server), quote(&code));
     let script = fetch_and_run(&format!("{RELEASES}/senju/install.sh"), &args, false);
-    let output = match destination {
-        Some(destination) => ssh.run(destination, &script)?,
-        None => ssh::run_here(&script)?,
-    };
-    outcome(&output)
+    outcome(&run_on(ssh, destination, &script)?)
+}
+
+/// Claude Code on `destination` (this computer when `None`). Someone logs in to it after, at a terminal
+/// ([`crate::terminal::login`]).
+pub fn claude(ssh: &Ssh, destination: Option<&str>) -> Result<Vec<String>, String> {
+    let script = fetch_and_run_with("bash", CLAUDE, "", false);
+    outcome(&run_on(ssh, destination, &script)?)
 }
 
 /// How a job ended, for [`crate::flow::Flow::probed`] or [`crate::flow::Flow::finished`].
@@ -167,16 +189,55 @@ pub enum Ended {
 pub fn run(ssh: &Ssh, job: &Job) -> Ended {
     match job {
         Job::Probe { destination, .. } => Ended::Probed(system::probe(ssh, &destination.name)),
-        Job::Daemon { destination, .. } => Ended::Finished(daemon(ssh, &destination.name)),
+        Job::Daemon { destination, .. } => Ended::Finished(daemon(ssh, Some(&destination.name))),
         Job::Hub { destination, .. } => Ended::Finished(hub(ssh, &destination.name)),
         Job::Register { destination, hub, .. } => {
-            Ended::Finished(register(ssh, &destination.name, &hub.name, &web_url(hub)))
+            Ended::Finished(register(ssh, Some(&destination.name), &hub.name, &web_url(hub)))
         }
         Job::Gpui { hub } => Ended::Finished(release::gpui(ssh, hub)),
         Job::Senju { target, hub, .. } => Ended::Finished(match target {
-            Target::Remote(destination) => senju(ssh, Some(&destination.name), &hub.name, &web_url(hub)),
-            Target::Here if cfg!(windows) => release::senju_windows(ssh, hub),
-            Target::Here => senju(ssh, None, &hub.name, &web_url(hub)),
+            Target::Remote(destination) => senju_on(ssh, Some(&destination.name), hub),
+            Target::Here => senju_on(ssh, None, hub),
         }),
+    }
+}
+
+/// Senju on `destination`, or on this computer when `None`, registered with gasho-hub on `hub`.
+fn senju_on(ssh: &Ssh, destination: Option<&str>, hub: &Destination) -> Result<Vec<String>, String> {
+    match destination {
+        None if cfg!(windows) => release::senju_windows(ssh, hub),
+        destination => senju(ssh, destination, &hub.name, &web_url(hub)),
+    }
+}
+
+/// Runs a job of the dashboard: it waits on ssh and the network, so not on the window's thread.
+pub fn run_dashboard(ssh: &Ssh, job: &dashboard::Job) -> dashboard::Ended {
+    use dashboard::{Ended, Job};
+    fn name(destination: &Option<Destination>) -> Option<&str> {
+        destination.as_ref().map(|d| d.name.as_str())
+    }
+    let needs_hub = |hub: &Option<Destination>| hub.clone().ok_or_else(|| dashboard::NO_HUB.to_owned());
+    match job {
+        Job::Read {
+            destination: Some(destination),
+            ..
+        } => Ended::Read(status::read(ssh, &destination.name)),
+        Job::Read { destination: None, .. } => Ended::Read(status::read_here()),
+        Job::Install {
+            column,
+            destination,
+            hub,
+            ..
+        } => Ended::Finished(match column {
+            Column::Daemon => daemon(ssh, name(destination)),
+            Column::Claude => claude(ssh, name(destination)),
+            Column::Desktop => needs_hub(hub).and_then(|hub| release::gpui(ssh, &hub)),
+            Column::Senju => needs_hub(hub).and_then(|hub| senju_on(ssh, name(destination), &hub)),
+            // The dashboard has no 「インストール」 of gasho-hub: it is on one machine, put there by the first run.
+            Column::Hub => Err("Hub はダッシュボードからは入れられません".to_owned()),
+        }),
+        Job::Register { destination, hub, .. } => {
+            Ended::Finished(register(ssh, name(destination), &hub.name, &web_url(hub)))
+        }
     }
 }
