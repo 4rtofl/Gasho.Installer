@@ -60,7 +60,7 @@ gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed
 - エージェントは、コードや `.ael/` を触る前に、スキル ael-understand（`.claude/skills/` と `.agents/skills/`）で読みます。コードを変えるときは ael-code、`.ael/` を変えるときは ael-edit に従います。禁じた依存を破るコードは、`.ael/` を曲げて通さず、PR で知らせます
 - 手元の機械では `ael` を動かしません（入れるかは利用者が決める）。スキルの `ael map`・`ael contract` などは、`.ael/*.k` を読んで代え、確かめは CI に任せます。落ちたら `gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed` で読んで直します
 - 版は `.github/workflows/ci.yml` の `AEL_VERSION` の 1 か所にあります。job は、リリースの `ael-x86_64-unknown-linux-gnu.tar.gz` を `SHA256SUMS` で確かめてから使い、合わなければ落ちます
-- PR では `ael diff --base origin/<base> --fail-on-breaking HEAD` と `ael check --allow-spec-edit --incremental --base origin/<base> --strict`、main への push では `ael check --strict` を流します
+- PR では `ael diff --base origin/<base> --fail-on-breaking HEAD`（base に `.ael/kcl.mod` が無い、初めて `.ael/` を入れる PR では、`--fail-on-breaking` を付けずに表示だけ）と `ael check --allow-spec-edit --incremental --base origin/<base> --strict`、main への push では `ael check --strict` を流します
 
 ### pins を受け取る
 
