@@ -19,7 +19,7 @@ use crate::flow::{Job, Target};
 use crate::hosts::Destination;
 use crate::ssh::{self, Ssh};
 use crate::system::{self, System};
-use crate::{release, status};
+use crate::{release, status, update};
 
 /// Where Gasho's releases are.
 pub const RELEASES: &str = "https://gasho.4rtofl.org";
@@ -86,7 +86,7 @@ fn fetch_and_run_with(shell: &str, url: &str, args: &str, services: bool) -> Str
 }
 
 /// Runs `script` on `destination`, or on this computer when `None`.
-fn run_on(ssh: &Ssh, destination: Option<&str>, script: &str) -> Result<Output, String> {
+pub(crate) fn run_on(ssh: &Ssh, destination: Option<&str>, script: &str) -> Result<Output, String> {
     match destination {
         Some(destination) => ssh.run(destination, script),
         None => ssh::run_here(script),
@@ -239,5 +239,16 @@ pub fn run_dashboard(ssh: &Ssh, job: &dashboard::Job) -> dashboard::Ended {
         Job::Register { destination, hub, .. } => {
             Ended::Finished(register(ssh, name(destination), &hub.name, &web_url(hub)))
         }
+        Job::Check => Ended::Checked(update::check(
+            RELEASES,
+            update::INSTALLER_RELEASES,
+            env!("CARGO_PKG_VERSION"),
+        )),
+        Job::Update {
+            column,
+            destination,
+            to,
+            ..
+        } => Ended::Finished(update::run(ssh, RELEASES, *column, name(destination), to)),
     }
 }

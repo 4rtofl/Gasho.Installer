@@ -304,6 +304,24 @@ impl Installer {
         self.run_some(job, cx);
     }
 
+    /// 「更新を調べる」.
+    fn check_updates(&mut self, cx: &mut Context<Self>) {
+        let job = self.dashboard.check();
+        self.run_some(job, cx);
+    }
+
+    /// 「n つを更新する」: one update at a time, each started as the one before ends.
+    fn update_all(&mut self, cx: &mut Context<Self>) {
+        let job = self.dashboard.update_all();
+        self.run_some(job, cx);
+    }
+
+    /// 「閉じる」 of what is above the table.
+    fn close_band(&mut self, cx: &mut Context<Self>) {
+        self.dashboard.close_band();
+        cx.notify();
+    }
+
     fn open_add(&mut self, cx: &mut Context<Self>) {
         self.add.open = true;
         self.add.error = None;

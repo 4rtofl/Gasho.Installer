@@ -26,14 +26,30 @@ SPDX-License-Identifier: MPL-2.0
 
 ### ダッシュボード
 
-マシンを行、Hub・Daemon・Desktop アプリ・Senju・Claude Code を列にした表です。セルは、入っている版・「インストール」・入れられない（—）のどれかです。上の帯に、インストーラーの版とチャネル（Beta）を出します。
+マシンを行、Hub・Daemon・Desktop アプリ・Senju・Claude Code を列にした表です。セルは、入っている版・「インストール」・入れられない（—）・新しい版（→ <版>）のどれかです。上の帯に、インストーラーの版とチャネル（Beta）と「更新を調べる」を出します。
 
 - 行は、このコンピューターと、初回で「接続する」が通ったマシンと、「マシンを足す」で足したマシンです。足したマシンと Hub のマシンは `installer.json` の `machines`・`hub` に書きます
-- 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、インストーラーが入れたときに、置き場に `version` を書いて読みます
+- 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-web`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、インストーラーが入れたときに、置き場に `version` を書いて読みます
 - 「インストール」は、初回と同じ install.sh を流します。Daemon を入れたマシンは、Hub のマシンで `gasho-hub pair` を流して出た登録コードで、Gasho サーバーに登録します。Claude Code は `https://claude.ai/install.sh` を bash で流します
 - Claude Code の列は、Daemon のあるマシンにだけ出します。入っていて誰もログインしていない（`~/.claude.json` に `oauthAccount` が無い。Linux では `~/.claude/.credentials.json` も見る）と「ログインする」を出し、押すとこのコンピューターの端末（macOS は Terminal、Linux は最初に見つかった端末、Windows は cmd）で、`ssh -t <行き先> claude` を開きます。インストーラーのウィンドウが前に戻ると、その行を読み直します
 - 「—」にするのは、Hub のないマシンの Hub、Windows のマシンの Hub と Daemon、画面の無いマシンと Windows のマシンの Senju、このコンピューターのほかの Desktop アプリ、Daemon の無いマシンの Claude Code です
 - 「マシンを足す」で足せるのは、初回の「＋」と同じく、一度接続したことのある行き先だけです。1 台が読めない・入れられないときは、その行に出て、ほかの行はそのままです
+
+### 更新
+
+「更新を調べる」は、`https://gasho.4rtofl.org/<hub・daemon・web・gpui・senju>/latest.json` の版を読み、入っている版より新しいセルに「→ <版>」を出します（[4rtofl/Gasho.Epic#1120](https://github.com/4rtofl/Gasho.Epic/issues/1120)）。表の上の「n つを更新する」で、古いセルを 1 つずつ、Gasho の画面から更新するときと同じ仕組みで更新します。
+
+| セル | 流すもの |
+|---|---|
+| Hub | `gasho-hub service use <版>` のあと `gasho-web service use <版>`。gasho-web は gasho-hub の install.sh が入れるので、Hub のセルに含める（どちらかが古ければ古いセルにする） |
+| Daemon | `gasho-daemon update <版>`（動いている gasho-daemon が自分を更新し、試しの期間が終わるまで待つ） |
+| Senju | Senju の install.sh を登録コードなしで流す（登録はそのまま）。このコンピューターが Windows なら、動いている gasho-senju を閉じてアーカイブを展開し、`run` で起動し直す |
+| Desktop アプリ | アーカイブを展開して置き換える。動いていたら、閉じてから置き換え、開き直す |
+
+- 順番は、Hub・Daemon・Senju・Desktop アプリの列の順、同じ列の中は行の順です。1 つが失敗しても、そのセルに「更新できません」と出して、残りを続けます。更新したセルは、その行を読み直します
+- 読めない `latest.json` があると、そのセルに「調べられません」と出し、行に理由を出します（ほかのセルは調べます）
+- Desktop アプリを置き換える間は、置き場のフォルダの名前に `.lock` を付けたファイル（macOS と Linux は `~/.local/share/gasho/gpui.lock`、Windows は `%LOCALAPPDATA%\Programs\gasho-gpui.lock`）をロックします。ほかがロックしているときは、Desktop アプリが自分で更新しているとみて、置き換えません。Desktop アプリが自分で更新するとき（[4rtofl/Gasho.Epic#998](https://github.com/4rtofl/Gasho.Epic/issues/998)）も、置き換える間は同じファイルをロックします（Unix は `flock`、Windows は `LockFileEx`。Rust では `std::fs::File::try_lock`）
+- インストーラー自身は置き換えません。[Releases](https://github.com/4rtofl/Gasho.Installer/releases) に今より新しい `installer-v<版>` があると、上の帯に「インストーラー <版> が出ています」と、そのリリースのページを開くボタンを出します
 
 ## 入れ方
 
@@ -50,7 +66,7 @@ Linux では、X11 か Wayland のデスクトップの上で開きます。デ�
 ## 作り
 
 - [GPUI](https://www.gpui.rs/) と、その部品の [egpui](https://crates.io/crates/egpui) で描きます。版は Gasho.GPUI と同じで、色も Gasho.GPUI のもの（`src/theme.rs`）です
-- `src/lib.rs` の下：画面を持たない初回の流れとダッシュボード。手順と行と押したときの仕事（`flow.rs`）、ダッシュボードの表と押したときの仕事（`dashboard.rs`）、マシンに入っているものと版（`status.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、「ログインする」の端末（`terminal.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
+- `src/lib.rs` の下：画面を持たない初回の流れとダッシュボード。手順と行と押したときの仕事（`flow.rs`）、ダッシュボードの表と押したときの仕事（`dashboard.rs`）、マシンに入っているものと版（`status.rs`）、新しい版と更新（`update.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、「ログインする」の端末（`terminal.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
 - `src/ui/`：ウィンドウの画面（タイトル・手順 1〜4・ダッシュボード）。手順 3 の画像は `src/assets/gpui-home.png`
 - `src/main.rs`：ウィンドウを開く。`gasho-installer --version` は版を出す。`GASHO_INSTALLER_QUIT_WHEN_OPEN=1` を付けると、ウィンドウが描かれたところで `gasho-installer: the window opened` と出して終わる（リリースの確かめが使う）
 - `macos/scripts/`：`Gasho Installer.app` の組み立て（`bundle.sh`）・署名（`sign.sh`）・公証（`notarize.sh`）

@@ -2,18 +2,24 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! 完了の条件 of the dashboard: each machine's programs and their versions in the table (1), a gasho-daemon put on a
-//! machine added and registered with gasho-hub (2, as far as the work it starts), 「—」 where a program does not go
-//! (3), a destination ssh has not connected to (4), and a machine that cannot be read or whose work failed, on its own
-//! row (5).
+//! 完了の条件 of the dashboard (4rtofl/Gasho.Epic#1119): each machine's programs and their versions in the table (1), a
+//! gasho-daemon put on a machine added and registered with gasho-hub (2, as far as the work it starts), 「—」 where a
+//! program does not go (3), a destination ssh has not connected to (4), and a machine that cannot be read or whose work
+//! failed, on its own row (5).
+//!
+//! And those of its updates (4rtofl/Gasho.Epic#1120): the old cells marked with the new version after 「更新を調べる」
+//! (1), the updates one at a time until each is the new version (2, as far as the work they start), that all are the
+//! latest (3), an update that fails on its own cell (4), Gasho.GPUI not replaced while it replaces itself (5), and the
+//! installer's new release (6).
 
 mod common;
 
-use gasho_installer::dashboard::{self, Cell, Column, Dashboard, Ended, Job};
+use gasho_installer::dashboard::{self, Band, Cell, Column, Dashboard, Ended, Job};
 use gasho_installer::flow::{RowId, Tone};
 use gasho_installer::hosts::{AddError, Destination};
 use gasho_installer::status::{Claude, Status};
 use gasho_installer::system::{Os, System};
+use gasho_installer::update::{Latest, Program};
 
 fn linux(desktop: bool) -> System {
     System {
@@ -56,6 +62,7 @@ fn bare(system: System) -> Status {
     Status {
         system,
         hub: None,
+        web: None,
         daemon: None,
         gpui: None,
         senju: None,
@@ -107,6 +114,7 @@ fn after_the_first_run() -> Dashboard {
         RowId::Machine(0),
         Status {
             hub: Some("1.110.3".into()),
+            web: Some("1.110.3".into()),
             daemon: Some("1.110.2".into()),
             claude: claude(true),
             ..bare(linux(false))
@@ -299,6 +307,475 @@ fn a_machine_that_cannot_be_read_or_whose_work_failed_says_so_on_its_row() {
     assert!(rows[0].lines.iter().all(|line| line.tone != Tone::Error));
 }
 
+/// What 「更新を調べる」 read: `version` for each program, and no newer installer.
+fn latest(version: &str) -> Latest {
+    Latest {
+        programs: Program::ALL.map(|_| Ok(version.to_owned())),
+        installer: Ok(None),
+    }
+}
+
+/// Presses 「更新を調べる」, and has it read `latest`.
+fn checked(dashboard: &mut Dashboard, latest: Latest) {
+    let job = dashboard.check().expect("「更新を調べる」");
+    assert!(matches!(job, Job::Check), "{job:?}");
+    assert!(dashboard.checking());
+    assert!(dashboard.finished(&job, Ended::Checked(latest)).is_empty());
+    assert!(!dashboard.checking());
+}
+
+fn old(version: &str) -> Cell {
+    Cell::Old(version.into())
+}
+
+/// Ends `reads` (and the reads their ends start) with what `status` says of each row.
+fn finish_reads(dashboard: &mut Dashboard, mut reads: Vec<Job>, status: impl Fn(RowId) -> Status) {
+    while let Some(job) = reads.pop() {
+        let Job::Read { row, .. } = &job else {
+            panic!("a read: {job:?}");
+        };
+        let row = *row;
+        reads.extend(dashboard.finished(&job, Ended::Read(Ok(status(row)))));
+    }
+}
+
+#[test]
+fn a_check_marks_the_old_cells_with_the_new_version_and_offers_to_update_them() {
+    let mut dashboard = after_the_first_run();
+    // Before 「更新を調べる」, nothing is said of new versions.
+    assert_eq!(dashboard.band(), None);
+    checked(&mut dashboard, latest("1.111.0"));
+
+    assert_eq!(
+        cells(&dashboard, RowId::Here),
+        [
+            Cell::Unavailable,
+            Cell::Install,
+            old("1.111.0"),
+            old("1.111.0"),
+            Cell::Unavailable
+        ]
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0)),
+        [
+            old("1.111.0"),
+            old("1.111.0"),
+            Cell::Unavailable,
+            Cell::Unavailable,
+            installed("ログイン済み")
+        ]
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(1))[Column::Daemon.index()],
+        old("1.111.0")
+    );
+    assert_eq!(
+        dashboard.band(),
+        Some(Band::Available {
+            text: "1.111.0 が出ています".into(),
+            count: 5,
+            reopens: true,
+        })
+    );
+
+    // Versions that are not all one are not named.
+    let mut mixed = latest("1.111.0");
+    mixed.programs[Program::Daemon as usize] = Ok("1.111.2".into());
+    checked(&mut dashboard, mixed);
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(1))[Column::Daemon.index()],
+        old("1.111.2")
+    );
+    assert!(
+        matches!(dashboard.band(), Some(Band::Available { text, count: 5, .. }) if text == "新しい版が出ています"),
+        "{:?}",
+        dashboard.band()
+    );
+}
+
+#[test]
+fn a_hub_is_old_when_its_gasho_web_is() {
+    let mut dashboard = after_the_first_run();
+    let mut web_only = latest("1.110.0");
+    web_only.programs[Program::Web as usize] = Ok("1.111.1".into());
+    checked(&mut dashboard, web_only);
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
+        old("1.111.1")
+    );
+
+    let update = dashboard.update_all().expect("「1 つを更新する」");
+    assert!(
+        matches!(&update, Job::Update { column: Column::Hub, to, .. } if to == &[(Program::Web, "1.111.1".to_owned())]),
+        "{update:?}"
+    );
+}
+
+#[test]
+fn the_updates_go_one_at_a_time_and_the_table_says_the_new_versions() {
+    let mut dashboard = after_the_first_run();
+    checked(&mut dashboard, latest("1.111.0"));
+
+    let mut job = dashboard.update_all().expect("「5 つを更新する」");
+    assert!(
+        matches!(&job, Job::Update { row: RowId::Machine(0), column: Column::Hub, to, .. }
+            if to == &[(Program::Hub, "1.111.0".to_owned()), (Program::Web, "1.111.0".to_owned())]),
+        "{job:?}"
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
+        Cell::Busy("更新中")
+    );
+    assert_eq!(
+        dashboard.band(),
+        Some(Band::Updating {
+            text: "1.111.0 に更新しています".into(),
+            done: 0,
+            total: 5,
+        })
+    );
+    // Neither a second 「更新する」 nor 「更新を調べる」 while they go on.
+    assert!(dashboard.update_all().is_none());
+    assert!(dashboard.check().is_none());
+
+    // gasho-hub first (gasho-web may need its new version), Gasho.GPUI last. Each row is read again after its update.
+    let mut order = Vec::new();
+    let mut reads = Vec::new();
+    for done in 1..=5 {
+        let Job::Update { row, column, .. } = &job else {
+            panic!("an update: {job:?}");
+        };
+        order.push((*row, *column));
+        let next = dashboard.finished(&job, Ended::Finished(Ok(vec![])));
+        reads.extend(next.iter().filter(|j| matches!(j, Job::Read { .. })).cloned());
+        let updates: Vec<&Job> = next.iter().filter(|j| matches!(j, Job::Update { .. })).collect();
+        if done < 5 {
+            assert!(
+                matches!(dashboard.band(), Some(Band::Updating { done: d, total: 5, .. }) if d == done),
+                "{:?}",
+                dashboard.band()
+            );
+            let [update] = updates.as_slice() else {
+                panic!("the next update: {next:?}");
+            };
+            job = (*update).clone();
+        } else {
+            assert!(updates.is_empty(), "{next:?}");
+        }
+    }
+    assert_eq!(
+        order,
+        [
+            (RowId::Machine(0), Column::Hub),
+            (RowId::Machine(0), Column::Daemon),
+            (RowId::Machine(1), Column::Daemon),
+            (RowId::Here, Column::Senju),
+            (RowId::Here, Column::Desktop),
+        ]
+    );
+    assert_eq!(
+        dashboard.band(),
+        Some(Band::Done {
+            text: "1.111.0 に更新しました".into(),
+            failed: false,
+        })
+    );
+
+    // The rows read again say the new versions. A row whose update ended while it was being read is read once more.
+    let after = |row: RowId| match row {
+        RowId::Here => Status {
+            gpui: Some("1.111.0".into()),
+            senju: Some("1.111.0".into()),
+            ..bare(mac())
+        },
+        RowId::Machine(0) => Status {
+            hub: Some("1.111.0".into()),
+            web: Some("1.111.0".into()),
+            daemon: Some("1.111.0".into()),
+            claude: claude(true),
+            ..bare(linux(false))
+        },
+        _ => Status {
+            daemon: Some("1.111.0".into()),
+            claude: claude(false),
+            ..bare(linux(false))
+        },
+    };
+    finish_reads(&mut dashboard, reads, after);
+    assert_eq!(
+        cells(&dashboard, RowId::Here)[Column::Desktop.index()],
+        installed("1.111.0")
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Here)[Column::Senju.index()],
+        installed("1.111.0")
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
+        installed("1.111.0")
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Daemon.index()],
+        installed("1.111.0")
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(1))[Column::Daemon.index()],
+        installed("1.111.0")
+    );
+
+    dashboard.close_band();
+    assert_eq!(dashboard.band(), None);
+}
+
+#[test]
+fn with_no_new_version_it_says_all_are_the_latest() {
+    let mut dashboard = after_the_first_run();
+    // What is in, and a gasho-hub newer than the latest release.
+    let mut same = latest("1.110.2");
+    same.programs[Program::Hub as usize] = Ok("1.110.0".into());
+    same.programs[Program::Web as usize] = Ok("1.110.3".into());
+    same.programs[Program::Gpui as usize] = Ok("1.110.0".into());
+    same.programs[Program::Senju as usize] = Ok("1.110.1".into());
+    checked(&mut dashboard, same);
+
+    assert_eq!(
+        dashboard.band(),
+        Some(Band::Done {
+            text: "すべて最新の版です".into(),
+            failed: false,
+        })
+    );
+    assert!(dashboard.update_all().is_none());
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
+        installed("1.110.3")
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Here)[Column::Desktop.index()],
+        installed("1.110.0")
+    );
+}
+
+#[test]
+fn an_update_that_fails_says_so_on_its_cell_and_the_others_go_on() {
+    let mut dashboard = after_the_first_run();
+    checked(&mut dashboard, latest("1.111.0"));
+
+    let first = dashboard.update_all().unwrap();
+    let why = "gasho-hub: could not download 1.111.0";
+    let next = dashboard.finished(&first, Ended::Finished(Err(why.into())));
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
+        Cell::Failed("更新できません")
+    );
+    let rows = dashboard.rows();
+    assert!(
+        rows[1]
+            .lines
+            .iter()
+            .any(|line| line.tone == Tone::Error && line.text.contains(why)),
+        "{:?}",
+        rows[1].lines
+    );
+
+    let mut reads: Vec<Job> = next.iter().filter(|j| matches!(j, Job::Read { .. })).cloned().collect();
+    let mut job = next
+        .into_iter()
+        .find(|j| matches!(j, Job::Update { .. }))
+        .expect("the next update goes on");
+    loop {
+        let next = dashboard.finished(&job, Ended::Finished(Ok(vec![])));
+        reads.extend(next.iter().filter(|j| matches!(j, Job::Read { .. })).cloned());
+        match next.into_iter().find(|j| matches!(j, Job::Update { .. })) {
+            Some(update) => job = update,
+            None => break,
+        }
+    }
+    assert_eq!(
+        dashboard.band(),
+        Some(Band::Done {
+            text: "4 つを更新し、1 つは更新できませんでした".into(),
+            failed: true,
+        })
+    );
+    // studio read again still has the old gasho-hub: its cell still says the update failed.
+    finish_reads(&mut dashboard, reads, |row| match row {
+        RowId::Machine(0) => Status {
+            hub: Some("1.110.3".into()),
+            web: Some("1.110.3".into()),
+            daemon: Some("1.111.0".into()),
+            claude: claude(true),
+            ..bare(linux(false))
+        },
+        RowId::Here => Status {
+            gpui: Some("1.111.0".into()),
+            senju: Some("1.111.0".into()),
+            ..bare(mac())
+        },
+        _ => Status {
+            daemon: Some("1.111.0".into()),
+            claude: claude(false),
+            ..bare(linux(false))
+        },
+    });
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
+        Cell::Failed("更新できません")
+    );
+    assert_eq!(
+        cells(&dashboard, RowId::Machine(0))[Column::Daemon.index()],
+        installed("1.111.0")
+    );
+}
+
+#[test]
+fn a_latest_version_that_cannot_be_read_is_a_failure_on_its_cells() {
+    let mut dashboard = after_the_first_run();
+    let mut some = latest("1.111.0");
+    let why = "https://gasho.4rtofl.org/gpui/latest.json が 522 を返しました";
+    some.programs[Program::Gpui as usize] = Err(why.into());
+    checked(&mut dashboard, some);
+
+    assert_eq!(
+        cells(&dashboard, RowId::Here)[Column::Desktop.index()],
+        Cell::Failed("調べられません")
+    );
+    let rows = dashboard.rows();
+    assert!(
+        rows[0]
+            .lines
+            .iter()
+            .any(|line| line.tone == Tone::Error && line.text.contains("522")),
+        "{:?}",
+        rows[0].lines
+    );
+    // The others are offered all the same, and Gasho.GPUI is not among them.
+    assert_eq!(
+        dashboard.band(),
+        Some(Band::Available {
+            text: "1.111.0 が出ています".into(),
+            count: 4,
+            reopens: false,
+        })
+    );
+}
+
+#[test]
+fn a_new_release_of_the_installer_is_told() {
+    let mut dashboard = after_the_first_run();
+    assert_eq!(dashboard.installer_update(), None);
+    let mut with_installer = latest("1.110.0");
+    with_installer.installer = Ok(Some("1.111.0".into()));
+    checked(&mut dashboard, with_installer);
+    assert_eq!(dashboard.installer_update(), Some("1.111.0"));
+}
+
+/// Reads the latest releases and replaces Gasho.GPUI from an HTTP server of the test's own, in place of
+/// gasho.4rtofl.org and GitHub's API.
+mod over_http {
+    use std::fmt::Write as _;
+    use std::fs;
+    use std::io::Write as _;
+
+    use gasho_installer::release;
+    use gasho_installer::update::{self, Program};
+    use sha2::{Digest, Sha256};
+
+    use super::common;
+
+    fn manifest(version: &str) -> Vec<u8> {
+        format!(r#"{{"version": "{version}", "platforms": {{}}}}"#).into_bytes()
+    }
+
+    #[test]
+    fn the_latest_versions_are_read_and_one_that_cannot_be_read_fails_alone() {
+        let releases = r#"[
+            {"tag_name": "installer-v1.112.0", "draft": true, "prerelease": false},
+            {"tag_name": "installer-v1.111.0", "draft": false, "prerelease": true},
+            {"tag_name": "installer-v1.110.0", "draft": false, "prerelease": false},
+            {"tag_name": "installer-vnext", "draft": false, "prerelease": false}
+        ]"#;
+        let base = common::http(vec![
+            ("/hub/latest.json", 200, manifest("1.111.0")),
+            ("/daemon/latest.json", 200, manifest("1.110.0")),
+            ("/web/latest.json", 200, manifest("1.110.1")),
+            ("/gpui/latest.json", 522, b"error code: 522".to_vec()),
+            ("/senju/latest.json", 200, manifest("1.111")),
+            ("/releases", 200, releases.as_bytes().to_vec()),
+        ]);
+        let installer = format!("{base}/releases?per_page=100");
+
+        let latest = update::check(&base, &installer, "1.110.0");
+        let of = |program: Program| latest.programs[program as usize].clone();
+        assert_eq!(of(Program::Hub), Ok("1.111.0".into()));
+        assert_eq!(of(Program::Daemon), Ok("1.110.0".into()));
+        assert_eq!(of(Program::Web), Ok("1.110.1".into()));
+        let why = of(Program::Gpui).unwrap_err();
+        assert!(why.contains("522"), "{why}");
+        // A version not x.y.z is not taken as one.
+        assert!(of(Program::Senju).is_err());
+        // A draft is not out yet; a pre-release is, on Beta.
+        assert_eq!(latest.installer, Ok(Some("1.111.0".into())));
+
+        assert_eq!(update::check(&base, &installer, "1.111.0").installer, Ok(None));
+    }
+
+    fn tar_gz(name: &str, text: &[u8]) -> Vec<u8> {
+        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut builder = tar::Builder::new(gz);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(text.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        builder.append_data(&mut header, name, text).unwrap();
+        builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn gasho_gpui_is_not_replaced_while_it_replaces_itself() {
+        let Some(platform) = release::this_platform() else {
+            return;
+        };
+        let program = if cfg!(windows) { "gasho-gpui.exe" } else { "gasho-gpui" };
+        let archive = tar_gz(program, b"new");
+        let sha256 = Sha256::digest(&archive).iter().fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+        let file = "gasho-gpui-test.tar.gz";
+        let manifest = serde_json::json!({
+            "version": "1.111.0",
+            "platforms": { platform: { "file": file, "sha256": sha256, "size": archive.len() } },
+        });
+        let base = common::http(vec![
+            ("/latest.json", 200, manifest.to_string().into_bytes()),
+            ("/1.111.0/gasho-gpui-test.tar.gz", 200, archive),
+        ]);
+        let dir = common::folder("gpui-lock").join("gpui");
+        fs::create_dir_all(&dir).unwrap();
+        fs::File::create(dir.join(program)).unwrap().write_all(b"old").unwrap();
+
+        // Gasho.GPUI holds the lock while it replaces itself (4rtofl/Gasho.Epic#998).
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(release::gpui_lock(&dir))
+            .unwrap();
+        lock.lock().unwrap();
+        let why = release::update_gpui(&base, &dir, false).unwrap_err();
+        assert!(why.contains("自分で更新"), "{why}");
+        assert_eq!(fs::read(dir.join(program)).unwrap(), b"old");
+
+        drop(lock);
+        assert_eq!(release::update_gpui(&base, &dir, false), Ok(vec![]));
+        assert_eq!(fs::read(dir.join(program)).unwrap(), b"new");
+        let said = fs::read_to_string(dir.join(release::GPUI_VERSION)).unwrap();
+        assert_eq!(said.trim(), "1.111.0");
+    }
+}
+
 /// Reads machines over an ssh of the test's own, which runs the script with the machine's home in `<dir>/<destination>`
 /// ("bad" refuses the connection): what is on a machine is read where Gasho's install.sh puts it.
 #[cfg(unix)]
@@ -348,6 +825,7 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
         let studio = dir.join("studio");
         let bin = studio.join(".local/bin");
         says(&bin.join("gasho-hub"), "1.110.3");
+        says(&bin.join("gasho-web"), "1.110.4");
         says(&bin.join("gasho-daemon"), "1.110.2");
         says(&bin.join("claude"), "2.1.11 (Claude Code)");
         // Senju's install.sh puts it in ~/.local/bin on Linux, and its app in /Applications on macOS.
@@ -361,6 +839,7 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
 
         let status = status::read(&ssh, "studio").unwrap();
         assert_eq!(status.hub.as_deref(), Some("1.110.3"));
+        assert_eq!(status.web.as_deref(), Some("1.110.4"));
         assert_eq!(status.daemon.as_deref(), Some("1.110.2"));
         assert_eq!(status.senju.as_deref(), Some("1.110.1"));
         let claude = status.claude.unwrap();
@@ -370,8 +849,8 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
 
         let empty = status::read(&ssh, "empty").unwrap();
         assert_eq!(
-            (empty.hub, empty.daemon, empty.senju, empty.claude),
-            (None, None, None, None)
+            (empty.hub, empty.web, empty.daemon, empty.senju, empty.claude),
+            (None, None, None, None, None)
         );
     }
 

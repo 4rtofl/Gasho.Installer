@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! The dashboard: the band at the top (the installer's version and its channel), the table of the machines and
-//! 「マシンを足す」, drawn from the library's [`gasho_installer::dashboard::Dashboard`]. The table is drawn with divs,
+//! The dashboard: the band at the top (the installer's version, its channel, its new release and 「更新を調べる」), what
+//! the latest releases are (「<版> が出ています」 and 「n つを更新する」, while they are updated, and how it ended), the
+//! table of the machines and 「マシンを足す」, drawn from the library's [`gasho_installer::dashboard::Dashboard`]. The table is drawn with divs,
 //! as the design has it: egpui's `DataTable` sorts, searches and selects, which this table does not, and its cells hold
 //! buttons for the installer.
 
@@ -11,10 +12,12 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use egpui::{ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Theme};
-use gasho_installer::dashboard::{Cell, Column, Row};
+use gasho_installer::dashboard::{Band, Cell, Column, Row};
 use gasho_installer::flow::RowId;
+use gasho_installer::update::INSTALLER_RELEASE_PAGE;
 use gpui::{
-    Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FontWeight, div, prelude::*, px, radians, relative,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, FontWeight, Window, div, prelude::*, px,
+    radians, relative,
 };
 
 use super::Installer;
@@ -26,9 +29,29 @@ const CHANNEL: &str = "Beta チャネル";
 /// The part of the table's width that the machines' column takes, as the design has it.
 const MACHINE_COLUMN: f32 = 0.28;
 
+/// A number for a turning mark that is no cell's: past the cells' ([`slot`]).
+const BAND_TURNING: usize = usize::MAX;
+const CHECK_TURNING: usize = usize::MAX - 1;
+
 pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyElement {
     let theme = cx.theme().clone();
     let rows = installer.dashboard.rows();
+    let check = if installer.dashboard.checking() {
+        turning(CHECK_TURNING, "調べています", 14., &theme)
+            .px(px(12.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .into_any_element()
+    } else {
+        Button::new("check-updates")
+            .label("更新を調べる")
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Sm)
+            .disabled(installer.dashboard.updating())
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_updates(cx)))
+            .into_any_element()
+    };
+    let installer_update = installer.dashboard.installer_update().map(str::to_owned);
     let band = div()
         .flex_none()
         .h(px(60.))
@@ -51,7 +74,26 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
                 .text_size(px(13.))
                 .text_color(theme.text_secondary)
                 .child(format!("{} · {CHANNEL}", env!("CARGO_PKG_VERSION"))),
-        );
+        )
+        .when_some(installer_update, |band, version| {
+            // The installer does not replace itself: its release's page is where to get the new one.
+            let page = format!("{INSTALLER_RELEASE_PAGE}{version}");
+            band.child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(theme::warning())
+                    .child(format!("インストーラー {version} が出ています")),
+            )
+            .child(
+                Button::new("installer-release")
+                    .label("開く")
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm)
+                    .right_icon(Icon::new(IconName::ExternalLink).size(px(14.)))
+                    .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&page)),
+            )
+        })
+        .child(check);
     let heading = div()
         .flex()
         .items_center()
@@ -105,6 +147,9 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .flex_col()
         .gap(px(18.))
         .child(heading)
+        .when_some(installer.dashboard.band(), |main, band| {
+            main.child(update_band(band, &theme, cx))
+        })
         .when_some(installer.notice.clone(), |main, notice| {
             main.child(div().text_size(px(13.)).text_color(theme::warning()).child(notice))
         })
@@ -130,6 +175,84 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
             cx,
         ))
         .into_any_element()
+}
+
+/// What is above the table once the latest releases are read: what is out and 「n つを更新する」, the updates as they
+/// go, or how they ended.
+fn update_band(band: Band, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
+    let frame = || div().flex().items_center().rounded(px(12.)).border_1();
+    match band {
+        Band::Available { text, count, reopens } => frame()
+            .gap(px(14.))
+            .px(px(16.))
+            .py(px(12.))
+            .border_color(theme::warning().opacity(0.35))
+            .bg(theme::warning().opacity(0.07))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(text))
+                    .when(reopens, |said| {
+                        said.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(theme.text_secondary)
+                                .child("Desktop アプリは、更新のあと開き直します。"),
+                        )
+                    }),
+            )
+            .child(
+                Button::new("update-all")
+                    .label(format!("{count} つを更新する"))
+                    .variant(ButtonVariant::Primary)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.update_all(cx))),
+            )
+            .into_any_element(),
+        Band::Updating { text, done, total } => frame()
+            .gap(px(12.))
+            .h(px(62.))
+            .px(px(16.))
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .child(spinner(BAND_TURNING, 14., theme))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(text))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(theme.text_secondary)
+                    .child(format!("{done} / {total}")),
+            )
+            .into_any_element(),
+        Band::Done { text, failed } => {
+            let (color, icon) = if failed {
+                (theme::warning(), IconName::TriangleAlert)
+            } else {
+                (theme::success(), IconName::CircleCheck)
+            };
+            frame()
+                .gap(px(10.))
+                .h(px(62.))
+                .pl(px(16.))
+                .pr(px(8.))
+                .border_color(color.opacity(0.3))
+                .bg(color.opacity(0.06))
+                .child(Icon::new(icon).size(px(16.)).color(color))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(text))
+                .child(
+                    div().ml_auto().child(
+                        Button::new("close-band")
+                            .label("閉じる")
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Sm)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_band(cx))),
+                    ),
+                )
+                .into_any_element()
+        }
+    }
 }
 
 /// The table's head: each column's name, with its program under it.
@@ -265,6 +388,18 @@ fn slot(row: RowId, column: Option<Column>) -> usize {
     row * (Column::ALL.len() + 1) + column
 }
 
+/// A turning mark of `size` px, numbered `at` among the window's: work that goes on.
+fn spinner(at: usize, size: f32, theme: &Theme) -> impl IntoElement {
+    Icon::new(IconName::LoaderCircle)
+        .size(px(size))
+        .color(theme.text_primary)
+        .with_animation(
+            ("turning-cell", at),
+            Animation::new(Duration::from_millis(900)).repeat(),
+            |icon, t| icon.rotate(radians(t * TAU)),
+        )
+}
+
 /// A turning mark of `size` px before `label`: work that goes on.
 fn turning(at: usize, label: &'static str, size: f32, theme: &Theme) -> Div {
     div()
@@ -273,16 +408,7 @@ fn turning(at: usize, label: &'static str, size: f32, theme: &Theme) -> Div {
         .gap(px(8.))
         .whitespace_nowrap()
         .text_color(theme.text_secondary)
-        .child(
-            Icon::new(IconName::LoaderCircle)
-                .size(px(size))
-                .color(theme.text_primary)
-                .with_animation(
-                    ("turning-cell", at),
-                    Animation::new(Duration::from_millis(900)).repeat(),
-                    |icon, t| icon.rotate(radians(t * TAU)),
-                ),
-        )
+        .child(spinner(at, size, theme))
         .child(label)
 }
 
@@ -308,6 +434,26 @@ fn cell(row: RowId, column: Column, cell: &Cell, theme: &Theme, cx: &Context<Ins
         Cell::Install => button("インストール"),
         Cell::Login => button("ログインする"),
         Cell::Busy(label) => turning(at, label, 14., theme).into_any_element(),
+        Cell::Old(version) => div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .whitespace_nowrap()
+            .text_color(theme::warning())
+            .font_weight(FontWeight::MEDIUM)
+            .child("→")
+            .child(version.clone())
+            .into_any_element(),
+        Cell::Failed(label) => div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .whitespace_nowrap()
+            .text_color(theme.destructive)
+            .font_weight(FontWeight::MEDIUM)
+            .child(Icon::new(IconName::CircleAlert).size(px(16.)).color(theme.destructive))
+            .child(*label)
+            .into_any_element(),
         Cell::Unavailable => div().text_color(theme.text_muted).child("—").into_any_element(),
     }
 }

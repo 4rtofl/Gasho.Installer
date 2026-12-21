@@ -2,12 +2,52 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! What the tests share: a folder of each test's own, and programs written there that stand in for ssh.
+//! What the tests share: a folder of each test's own, programs written there that stand in for ssh, and an HTTP server
+//! that stands in for gasho.4rtofl.org and GitHub's API.
 // Each test file takes what it needs of this module.
 #![allow(dead_code)]
 
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
+
+/// Serves `routes` (a path, without its query, with the status and the body to answer) on 127.0.0.1 until the test
+/// ends, and answers 404 for any other path. Returns its base URL, `http://127.0.0.1:<port>`.
+pub fn http(routes: Vec<(&str, u16, Vec<u8>)>) -> String {
+    let routes: Vec<(String, u16, Vec<u8>)> = routes
+        .into_iter()
+        .map(|(path, status, body)| (path.to_owned(), status, body))
+        .collect();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                head.push(byte[0]);
+            }
+            let head = String::from_utf8_lossy(&head);
+            let target = head.split_whitespace().nth(1).unwrap_or_default();
+            let path = target.split('?').next().unwrap_or_default();
+            let (status, body) = routes
+                .iter()
+                .find(|(route, _, _)| route == path)
+                .map_or((404, b"not found".to_vec()), |(_, status, body)| {
+                    (*status, body.clone())
+                });
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(&body);
+        }
+    });
+    base
+}
 
 /// An empty folder for one test, in the system's temporary folder.
 pub fn folder(name: &str) -> PathBuf {

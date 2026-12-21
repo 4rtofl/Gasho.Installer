@@ -7,11 +7,18 @@
 //! says the version in, offers to put it in (「インストール」, 「ログインする」), or says it does not go on that machine
 //! (「—」). Each row is read on its own ([`Job::Read`], [`crate::status`]) and read again once work on it ends, so a
 //! machine that cannot be read, or whose work failed, says so on its own row and leaves the others as they are.
+//!
+//! 「更新を調べる」 ([`Job::Check`], [`crate::update`]) reads the latest releases: a cell older than its program's says
+//! the new version (「→ <版>」), and 「n つを更新する」 updates them one at a time ([`Job::Update`]), as [`Band`] says
+//! above the table.
+
+use std::collections::VecDeque;
 
 use crate::flow::{self, Line, RowId, Tone, Work};
 use crate::hosts::{AddError, Destination};
 use crate::status::Status;
 use crate::system::{Os, System};
+use crate::update::{self, Latest, Program};
 
 /// Why a program that registers with gasho-hub cannot go in: no machine of the table has gasho-hub.
 pub const NO_HUB: &str = "Hub のあるマシンが表にありません。先に「マシンを足す」で足してください";
@@ -72,10 +79,30 @@ pub enum Cell {
     Install,
     /// 「ログインする」: Claude Code is in, and no one is logged in to it.
     Login,
-    /// Work going on, not pressed: 「インストール中」, 「登録中」.
+    /// Work going on, not pressed: 「インストール中」, 「登録中」, 「更新中」.
     Busy(&'static str),
+    /// 「→ <版>」: a newer version of its program is out.
+    Old(String),
+    /// 「調べられません」, 「更新できません」: the row's lines say why.
+    Failed(&'static str),
     /// 「—」: it does not go on this machine.
     Unavailable,
+}
+
+/// What a cell says when the latest version of one of its programs could not be read.
+const UNCHECKED: &str = "調べられません";
+/// What a cell says when its update failed.
+const NOT_UPDATED: &str = "更新できません";
+
+/// What is above the table once 「更新を調べる」 has read the latest releases.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Band {
+    /// 「<版> が出ています」 and 「`count` つを更新する」; `reopens` when Gasho.GPUI is among them, which is opened again.
+    Available { text: String, count: usize, reopens: bool },
+    /// 「<版> に更新しています」, `done` of `total`.
+    Updating { text: String, done: usize, total: usize },
+    /// How it ended: 「<版> に更新しました」, 「すべて最新の版です」, or how many could not be updated (`failed`).
+    Done { text: String, failed: bool },
 }
 
 /// A row of the table, as drawn.
@@ -114,6 +141,15 @@ pub enum Job {
         destination: Option<Destination>,
         hub: Destination,
     },
+    /// 「更新を調べる」: reads the latest releases.
+    Check,
+    /// Updates the programs of `column` on the machine to the versions `to`, in order.
+    Update {
+        row: RowId,
+        column: Column,
+        destination: Option<Destination>,
+        to: Vec<(Program, String)>,
+    },
 }
 
 /// How a job ended.
@@ -122,6 +158,78 @@ pub enum Ended {
     Read(Result<Status, String>),
     /// With what the machine said to look at, or why it failed.
     Finished(Result<Vec<String>, String>),
+    Checked(Latest),
+}
+
+/// The programs of `column` that are in, with their versions: gasho-web goes with gasho-hub, which puts it in.
+fn programs(column: Column, status: &Status) -> Vec<(Program, &str)> {
+    let of = match column {
+        Column::Hub => vec![(Program::Hub, &status.hub), (Program::Web, &status.web)],
+        Column::Daemon => vec![(Program::Daemon, &status.daemon)],
+        Column::Desktop => vec![(Program::Gpui, &status.gpui)],
+        Column::Senju => vec![(Program::Senju, &status.senju)],
+        Column::Claude => Vec::new(),
+    };
+    of.into_iter()
+        .filter_map(|(program, version)| Some((program, version.as_deref()?)))
+        .collect()
+}
+
+/// The programs of `column` older than their latest releases, with those releases' versions.
+fn old_programs(column: Column, status: &Status, latest: &Latest) -> Vec<(Program, String)> {
+    programs(column, status)
+        .into_iter()
+        .filter_map(|(program, version)| {
+            let new = latest.of(program).as_ref().ok()?;
+            update::newer(new, version).then(|| (program, new.clone()))
+        })
+        .collect()
+}
+
+/// What a cell whose programs are in says of the latest releases: 「調べられません」 when one could not be read, the
+/// newest version of one that is older (「→ <版>」), or `None` when all are the latest.
+fn against(column: Column, status: &Status, latest: &Latest) -> Option<Cell> {
+    if programs(column, status)
+        .iter()
+        .any(|(program, _)| latest.of(*program).is_err())
+    {
+        return Some(Cell::Failed(UNCHECKED));
+    }
+    let (_, version) = old_programs(column, status, latest).into_iter().next()?;
+    Some(Cell::Old(version))
+}
+
+/// The order of 「n つを更新する」: gasho-hub (and gasho-web) first, as a new gasho-web may need a new gasho-hub, then
+/// gasho-daemon and Senju, and Gasho.GPUI, which is opened again, last.
+const UPDATE_ORDER: [Column; 4] = [Column::Hub, Column::Daemon, Column::Senju, Column::Desktop];
+
+/// A cell older than its programs' latest releases.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OldCell {
+    row: RowId,
+    column: Column,
+    /// Its programs that are older, with the versions to update them to.
+    to: Vec<(Program, String)>,
+}
+
+/// 「n つを更新する」, as it goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Updating {
+    /// The cells still to update.
+    queue: VecDeque<OldCell>,
+    total: usize,
+    done: usize,
+    failed: usize,
+    /// The versions they are updated to, for what [`Band`] says.
+    versions: Vec<String>,
+}
+
+/// `version` and `rest`, or 「新しい版」 and `rest` when the versions are not all one.
+fn named(versions: &[String], rest: &str) -> String {
+    match versions.first() {
+        Some(first) if versions.iter().all(|v| v == first) => format!("{first} {rest}"),
+        _ => format!("新しい版{rest}"),
+    }
 }
 
 /// A row and what is known of it.
@@ -136,7 +244,11 @@ struct Machine {
     unread: Option<String>,
     /// The work of each column, in the order of [`Column::ALL`].
     work: [Work; 5],
+    /// The update of each column.
+    update: [Work; 5],
     register: Work,
+    /// A read was asked for while one went on: the row is read again once it ends.
+    again: bool,
     /// 「ログインする」 opened a terminal: the row is read again when the window comes back to the front.
     logging_in: bool,
 }
@@ -149,7 +261,9 @@ impl Machine {
             reading: false,
             unread: None,
             work: Default::default(),
+            update: Default::default(),
             register: Work::Idle,
+            again: false,
             logging_in: false,
         }
     }
@@ -158,8 +272,23 @@ impl Machine {
         self.destination.is_none()
     }
 
-    /// What `column` shows of the machine whose `status` was read.
-    fn cell(&self, column: Column, status: &Status) -> Cell {
+    /// What `column` shows of the machine whose `status` was read, with the latest releases if they were read.
+    fn cell(&self, column: Column, status: &Status, latest: Option<&Latest>) -> Cell {
+        let update = &self.update[column.index()];
+        match self.base(column, status) {
+            Cell::Installed(_) if *update == Work::Running || (update.is_done() && self.reading) => {
+                Cell::Busy("更新中")
+            }
+            Cell::Installed(_) if matches!(update, Work::Failed(_)) => Cell::Failed(NOT_UPDATED),
+            Cell::Installed(text) if column != Column::Claude => latest
+                .and_then(|latest| against(column, status, latest))
+                .unwrap_or(Cell::Installed(text)),
+            cell => cell,
+        }
+    }
+
+    /// What `column` shows of the machine whose `status` was read, before the latest releases are.
+    fn base(&self, column: Column, status: &Status) -> Cell {
         if self.work[column.index()] == Work::Running {
             return Cell::Busy("インストール中");
         }
@@ -196,17 +325,38 @@ impl Machine {
         }
     }
 
-    fn cells(&self) -> [Cell; 5] {
+    fn cells(&self, latest: Option<&Latest>) -> [Cell; 5] {
         Column::ALL.map(|column| match &self.status {
-            Some(status) => self.cell(column, status),
+            Some(status) => self.cell(column, status, latest),
             None => Cell::Unavailable,
         })
     }
 
-    fn lines(&self) -> Vec<Line> {
+    fn lines(&self, latest: Option<&Latest>) -> Vec<Line> {
         let mut lines = Vec::new();
         if let Some(why) = &self.unread {
             lines.push(Line::new(Tone::Error, format!("読めませんでした: {why}")));
+        }
+        for column in Column::ALL {
+            if let Work::Failed(why) = &self.update[column.index()] {
+                lines.push(Line::new(
+                    Tone::Error,
+                    format!("{} を更新できませんでした: {why}", column.label()),
+                ));
+            }
+        }
+        if let (Some(latest), Some(status)) = (latest, &self.status) {
+            for column in Column::ALL {
+                if self.cell(column, status, Some(latest)) != Cell::Failed(UNCHECKED) {
+                    continue;
+                }
+                for (program, _) in programs(column, status) {
+                    if let Err(why) = latest.of(program) {
+                        let line = format!("{} の新しい版を調べられませんでした: {why}", program.command());
+                        lines.push(Line::new(Tone::Error, line));
+                    }
+                }
+            }
         }
         for column in Column::ALL {
             match &self.work[column.index()] {
@@ -255,6 +405,13 @@ pub struct Dashboard {
     machines: Vec<Machine>,
     /// The machine gasho-hub is on, as kept.
     kept_hub: Option<String>,
+    /// What the last 「更新を調べる」 read.
+    latest: Option<Latest>,
+    checking: bool,
+    /// The last 「n つを更新する」, kept to say how it ended.
+    updating: Option<Updating>,
+    /// 「閉じる」 was pressed on what is above the table.
+    band_closed: bool,
 }
 
 impl Dashboard {
@@ -266,6 +423,10 @@ impl Dashboard {
             this: Machine::new(None),
             machines: Vec::new(),
             kept_hub: hub,
+            latest: None,
+            checking: false,
+            updating: None,
+            band_closed: false,
         }
     }
 
@@ -319,10 +480,11 @@ impl Dashboard {
         })
     }
 
-    /// Reads `row` again, unless it is being read.
+    /// Reads `row` again; one being read is read once more after.
     pub fn read(&mut self, row: RowId) -> Option<Job> {
         let m = self.machine_mut(row)?;
         if m.reading {
+            m.again = true;
             return None;
         }
         m.reading = true;
@@ -372,18 +534,24 @@ impl Dashboard {
             address,
             here: m.here(),
             system,
-            cells: m.cells(),
-            lines: m.lines(),
+            cells: m.cells(self.latest.as_ref()),
+            lines: m.lines(self.latest.as_ref()),
         }
+    }
+
+    /// What `column` of `row` shows.
+    fn cell_of(&self, row: RowId, column: Column) -> Option<Cell> {
+        let m = self.machine(row)?;
+        Some(m.cells(self.latest.as_ref())[column.index()].clone())
     }
 
     /// 「インストール」 of `column` on `row`: the job to run, if the cell has that button.
     pub fn press(&mut self, row: RowId, column: Column) -> Option<Job> {
         let hub = self.hub().cloned();
-        let m = self.machine_mut(row)?;
-        if m.cells()[column.index()] != Cell::Install {
+        if self.cell_of(row, column)? != Cell::Install {
             return None;
         }
+        let m = self.machine_mut(row)?;
         m.work[column.index()] = Work::Running;
         if column == Column::Daemon {
             m.register = Work::Idle;
@@ -399,13 +567,157 @@ impl Dashboard {
     /// 「ログインする」 on `row`: the machine's name (`None` for this computer) and where Claude Code is on it, for the
     /// terminal to run.
     pub fn login(&mut self, row: RowId) -> Option<(Option<String>, String)> {
-        let m = self.machine_mut(row)?;
-        if m.cells()[Column::Claude.index()] != Cell::Login {
+        if self.cell_of(row, Column::Claude)? != Cell::Login {
             return None;
         }
+        let m = self.machine_mut(row)?;
         let path = m.status.as_ref()?.claude.as_ref()?.path.clone();
         m.logging_in = true;
         Some((m.destination.as_ref().map(|d| d.name.clone()), path))
+    }
+
+    /// 「更新を調べる」, unless it goes on, or an update does.
+    pub fn check(&mut self) -> Option<Job> {
+        if self.checking || self.updating() {
+            return None;
+        }
+        self.checking = true;
+        Some(Job::Check)
+    }
+
+    /// Whether 「更新を調べる」 goes on.
+    pub fn checking(&self) -> bool {
+        self.checking
+    }
+
+    /// Whether 「n つを更新する」 goes on.
+    pub fn updating(&self) -> bool {
+        self.updating.as_ref().is_some_and(|u| u.done < u.total)
+    }
+
+    /// The installer's new release, if 「更新を調べる」 found one.
+    pub fn installer_update(&self) -> Option<&str> {
+        self.latest.as_ref()?.installer.as_ref().ok()?.as_deref()
+    }
+
+    /// The cells older than their programs' latest releases, in [`UPDATE_ORDER`].
+    fn old_cells(&self) -> Vec<OldCell> {
+        let Some(latest) = &self.latest else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for column in UPDATE_ORDER {
+            for row in ids(self.machines.len()) {
+                let Some(m) = self.machine(row) else { continue };
+                if let Some(status) = &m.status
+                    && matches!(m.cell(column, status, Some(latest)), Cell::Old(_))
+                {
+                    found.push(OldCell {
+                        row,
+                        column,
+                        to: old_programs(column, status, latest),
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    /// 「n つを更新する」: the first update, the others to start one at a time as each ends.
+    pub fn update_all(&mut self) -> Option<Job> {
+        if self.checking || self.updating() {
+            return None;
+        }
+        let olds = self.old_cells();
+        if olds.is_empty() {
+            return None;
+        }
+        self.updating = Some(Updating {
+            total: olds.len(),
+            done: 0,
+            failed: 0,
+            versions: olds
+                .iter()
+                .flat_map(|old| old.to.iter().map(|(_, version)| version.clone()))
+                .collect(),
+            queue: olds.into(),
+        });
+        self.band_closed = false;
+        self.next_update()
+    }
+
+    /// Starts the next update of 「n つを更新する」, if one is left.
+    fn next_update(&mut self) -> Option<Job> {
+        let OldCell { row, column, to } = self.updating.as_mut()?.queue.pop_front()?;
+        let m = self.machine_mut(row)?;
+        m.update[column.index()] = Work::Running;
+        Some(Job::Update {
+            row,
+            column,
+            destination: m.destination.clone(),
+            to,
+        })
+    }
+
+    /// What is above the table: nothing before 「更新を調べる」, while it goes on, or once it is closed.
+    pub fn band(&self) -> Option<Band> {
+        if self.band_closed || self.checking {
+            return None;
+        }
+        if let Some(u) = &self.updating {
+            return Some(if u.done < u.total {
+                Band::Updating {
+                    text: named(&u.versions, "に更新しています"),
+                    done: u.done,
+                    total: u.total,
+                }
+            } else if u.failed == 0 {
+                Band::Done {
+                    text: named(&u.versions, "に更新しました"),
+                    failed: false,
+                }
+            } else {
+                Band::Done {
+                    text: format!(
+                        "{} つを更新し、{} つは更新できませんでした",
+                        u.total - u.failed,
+                        u.failed
+                    ),
+                    failed: true,
+                }
+            });
+        }
+        self.latest.as_ref()?;
+        let olds = self.old_cells();
+        if olds.is_empty() {
+            let unchecked = self
+                .rows()
+                .iter()
+                .any(|row| row.cells.contains(&Cell::Failed(UNCHECKED)));
+            let text = if unchecked {
+                "調べられたものは、すべて最新の版です"
+            } else {
+                "すべて最新の版です"
+            };
+            return Some(Band::Done {
+                text: text.to_owned(),
+                failed: false,
+            });
+        }
+        let versions: Vec<String> = olds
+            .iter()
+            .flat_map(|old| old.to.iter().map(|(_, version)| version.clone()))
+            .collect();
+        Some(Band::Available {
+            text: named(&versions, "が出ています"),
+            count: olds.len(),
+            reopens: olds.iter().any(|old| old.column == Column::Desktop),
+        })
+    }
+
+    /// 「閉じる」 of what is above the table.
+    pub fn close_band(&mut self) {
+        self.band_closed = true;
     }
 
     /// How `job` ended. Returns the jobs its end starts: the registration of a gasho-daemon put in, and a read of the
@@ -414,19 +726,56 @@ impl Dashboard {
         let hub = self.hub().cloned();
         let row = match (job, ended) {
             (Job::Read { row, .. }, Ended::Read(result)) => {
-                if let Some(m) = self.machine_mut(*row) {
-                    m.reading = false;
-                    match result {
-                        Ok(status) => {
-                            let logged_in = status.claude.as_ref().is_some_and(|claude| claude.logged_in);
-                            m.logging_in &= !logged_in;
-                            m.status = Some(status);
-                            m.unread = None;
-                        }
-                        Err(why) => m.unread = Some(why),
+                let Some(m) = self.machine_mut(*row) else {
+                    return Vec::new();
+                };
+                m.reading = false;
+                match result {
+                    Ok(status) => {
+                        let logged_in = status.claude.as_ref().is_some_and(|claude| claude.logged_in);
+                        m.logging_in &= !logged_in;
+                        m.status = Some(status);
+                        m.unread = None;
+                    }
+                    Err(why) => m.unread = Some(why),
+                }
+                if std::mem::take(&mut m.again) {
+                    return self.read(*row).into_iter().collect();
+                }
+                // What it read is after the updates that ended: their cells say it now.
+                for update in &mut m.update {
+                    if update.is_done() {
+                        *update = Work::Idle;
                     }
                 }
                 return Vec::new();
+            }
+            (Job::Check, Ended::Checked(latest)) => {
+                self.checking = false;
+                self.latest = Some(latest);
+                self.updating = None;
+                self.band_closed = false;
+                // A failure of an update before is not said once the latest releases are read again.
+                for m in std::iter::once(&mut self.this).chain(&mut self.machines) {
+                    m.update = Default::default();
+                }
+                return Vec::new();
+            }
+            (Job::Update { row, column, .. }, Ended::Finished(result)) => {
+                let failed = result.is_err();
+                if let Some(m) = self.machine_mut(*row) {
+                    m.update[column.index()] = match result {
+                        Ok(notes) => Work::Done(notes),
+                        Err(why) => Work::Failed(why),
+                    };
+                }
+                if let Some(updating) = &mut self.updating {
+                    updating.done += 1;
+                    updating.failed += usize::from(failed);
+                }
+                let mut next: Vec<Job> = self.read(*row).into_iter().collect();
+                next.extend(self.next_update());
+                return next;
             }
             (Job::Install { row, column, .. }, Ended::Finished(result)) => {
                 let Some(m) = self.machine_mut(*row) else {

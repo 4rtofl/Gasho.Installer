@@ -12,6 +12,7 @@
 //! - [`install`]: the work on a machine (gasho-daemon, gasho-hub, the registration, gasho-senju, Claude Code) and
 //!   running it
 //! - [`release`]: Gasho.GPUI's and Gasho.Senju's archives, fetched, checked and unpacked on this computer
+//! - [`update`]: the latest releases, and the update of what is older on each machine
 //! - [`state`]: what the installer keeps between runs, and gpui.json, which it writes for Gasho.GPUI
 //! - [`terminal`]: a terminal on this computer, to log in to Claude Code on a machine
 //! - [`title`]: the title's animation, frame by frame
@@ -27,3 +28,4 @@ pub mod status;
 pub mod system;
 pub mod terminal;
 pub mod title;
+pub mod update;

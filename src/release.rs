@@ -12,14 +12,17 @@
 //!   written into its gpui.json. Its version is written beside it ([`GPUI_VERSION`]): its program says none.
 //! - Senju on Windows goes in `%LOCALAPPDATA%\Programs\gasho-senju\`, registers itself, and starts at each logon
 //!   (Senju's install.sh does all this on the others: [`crate::install::senju`]).
+//!
+//! Each is updated in its folder from the dashboard ([`update_gpui`], [`update_senju_windows`]): the one that runs is
+//! closed first and opened again after, and its registration stays.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
-use std::{fs, io};
+use std::time::{Duration, Instant};
+use std::{fs, io, thread};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -59,7 +62,7 @@ pub fn this_platform() -> Option<&'static str> {
 
 /// Hands every status back, so that gasho-hub's `{"error"}` can be read; a large archive is not cut off by a limit on
 /// the whole request.
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
@@ -68,7 +71,7 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut response = agent
         .get(url)
         .call()
@@ -195,11 +198,14 @@ pub fn gpui_dir() -> Result<PathBuf, String> {
 /// The file in Gasho.GPUI's folder that says the version the installer put in.
 pub const GPUI_VERSION: &str = "version";
 
+/// The name of Gasho.GPUI's program, and of its process.
+const GPUI_PROGRAM: &str = if cfg!(windows) { "gasho-gpui.exe" } else { "gasho-gpui" };
+/// The name of Senju's program on Windows, and of its process.
+const SENJU_WINDOWS: &str = "gasho-senju.exe";
+
 /// Gasho.GPUI's program on this computer, once it is in.
 pub fn gpui_program() -> Option<PathBuf> {
-    let program = gpui_dir()
-        .ok()?
-        .join(if cfg!(windows) { "gasho-gpui.exe" } else { "gasho-gpui" });
+    let program = gpui_dir().ok()?.join(GPUI_PROGRAM);
     program.is_file().then_some(program)
 }
 
@@ -311,12 +317,24 @@ fn desktop_entry(program: &Path) -> Result<(), String> {
     fs::write(&file, entry).map_err(|e| format!("{} を書けません: {e}", file.display()))
 }
 
+/// Makes `program` one to run.
+#[cfg(unix)]
+fn executable(program: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(program, fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("{} を動かせるようにできません: {e}", program.display()))
+}
+
+/// Windows runs a program by its name.
+#[cfg(not(unix))]
+fn executable(_program: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// Makes Gasho.GPUI's program one to run, the command `gasho-gpui` and, on Linux, an application of the desktop.
 #[cfg(unix)]
 fn settle(program: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(program, fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("{} を動かせるようにできません: {e}", program.display()))?;
+    executable(program)?;
     link_command(program, "gasho-gpui")?;
     #[cfg(target_os = "linux")]
     desktop_entry(program)?;
@@ -351,7 +369,7 @@ pub fn gpui(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String> {
 /// The version of Senju on this computer, a Windows one, once it is in: what `gasho-senju.exe version` says
 /// (`gasho-senju 1.2.0`).
 pub fn senju_windows_version() -> Option<String> {
-    let program = windows_programs("gasho-senju").ok()?.join("gasho-senju.exe");
+    let program = windows_programs("gasho-senju").ok()?.join(SENJU_WINDOWS);
     if !program.is_file() {
         return None;
     }
@@ -373,7 +391,7 @@ pub fn senju_windows(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String
     let (_, archive, bytes) = fetch(&agent, SENJU, "windows-x64")?;
     let dir = windows_programs("gasho-senju")?;
     unpack(&bytes, &archive.file, &dir)?;
-    let program = dir.join("gasho-senju.exe");
+    let program = dir.join(SENJU_WINDOWS);
     let code = install::pair_code(ssh, &hub.name)?;
     let server = install::web_url(hub);
     let registered = ssh::command(&program)
@@ -407,6 +425,148 @@ pub fn senju_windows(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("{} を始められません: {e}", program.display()))?;
+    Ok(Vec::new())
+}
+
+/// The file Gasho.GPUI's updates hold a lock on while one replaces Gasho.GPUI in `dir`: the installer's
+/// ([`update_gpui`]), and Gasho.GPUI's own (4rtofl/Gasho.Epic#998). It is beside the folder, which an update replaces.
+pub fn gpui_lock(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().unwrap_or_default().to_owned();
+    name.push(".lock");
+    dir.with_file_name(name)
+}
+
+/// Why Gasho.GPUI is not replaced: it holds [`gpui_lock`].
+pub const GPUI_UPDATING: &str = "Desktop アプリが自分で更新しているので、置き換えませんでした";
+
+/// Holds the lock on `path`, as long as the file it returns is open; none when another holds it.
+fn lock(path: &Path) -> Result<fs::File, String> {
+    let fail = |e: &dyn std::fmt::Display| format!("{} をロックできません: {e}", path.display());
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| fail(&e))?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|e| fail(&e))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(GPUI_UPDATING.to_owned()),
+        Err(fs::TryLockError::Error(e)) => Err(fail(&e)),
+    }
+}
+
+/// Whether a process of the program `name` runs for this user.
+fn running(name: &str) -> bool {
+    if cfg!(windows) {
+        let filter = format!("IMAGENAME eq {name}");
+        return ssh::command("tasklist")
+            .args(["/FI", filter.as_str(), "/NH"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|out| {
+                String::from_utf8_lossy(&out.stdout)
+                    .to_ascii_lowercase()
+                    .contains(&name.to_ascii_lowercase())
+            });
+    }
+    ssh::command("sh")
+        .args(["-c", r#"pgrep -U "$(id -u)" -x "$1" >/dev/null"#, "sh", name])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Closes the processes of the program `name` and waits for them to end: asked to first, then made to.
+fn stop(name: &str) -> Result<(), String> {
+    for force in [false, true] {
+        let mut command = if cfg!(windows) {
+            let mut command = ssh::command("taskkill");
+            if force {
+                command.arg("/F");
+            }
+            command.args(["/IM", name]);
+            command
+        } else {
+            let mut command = ssh::command("sh");
+            let signal = if force { "-KILL" } else { "-TERM" };
+            command.args(["-c", r#"pkill "$2" -U "$(id -u)" -x "$1""#, "sh", name, signal]);
+            command
+        };
+        let _ = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let asked = Instant::now();
+        while asked.elapsed() < Duration::from_secs(10) {
+            if !running(name) {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+    Err(format!("{name} を閉じられませんでした"))
+}
+
+/// Starts `program` with `args` on its own, to go on after the installer ends.
+fn start(program: &Path, args: &[&str]) -> Result<(), String> {
+    let mut command = ssh::command(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
+        .spawn()
+        .map_err(|e| format!("{} を起動できません: {e}", program.display()))?;
+    Ok(())
+}
+
+/// Gasho.GPUI in `dir`, replaced by the latest release at `releases`, unless Gasho.GPUI is replacing itself (it holds
+/// [`gpui_lock`]). With `reopen`, a Gasho.GPUI that runs is closed first and opened again after, whether the new
+/// version went in or not. Its registration (gpui.json) and its command stay as they are.
+pub fn update_gpui(releases: &str, dir: &Path, reopen: bool) -> Result<Vec<String>, String> {
+    let platform = this_platform().ok_or_else(|| "この機器向けの Gasho.GPUI はありません".to_owned())?;
+    let (version, archive, bytes) = fetch(&agent(), releases, platform)?;
+    let _held = lock(&gpui_lock(dir))?;
+    let program = dir.join(GPUI_PROGRAM);
+    let reopen = reopen && running(GPUI_PROGRAM);
+    if reopen {
+        stop(GPUI_PROGRAM)?;
+    }
+    let replaced = unpack(&bytes, &archive.file, dir).and_then(|()| {
+        if !program.is_file() {
+            return Err(format!("{} に {GPUI_PROGRAM} がありません", archive.file));
+        }
+        executable(&program)?;
+        let said = dir.join(GPUI_VERSION);
+        fs::write(&said, format!("{version}\n")).map_err(|e| format!("{} を書けません: {e}", said.display()))
+    });
+    let reopened = if reopen { start(&program, &[]) } else { Ok(()) };
+    replaced?;
+    reopened?;
+    Ok(Vec::new())
+}
+
+/// Senju on this computer, a Windows one, replaced by the latest release at `releases`: the one that runs is closed
+/// first, and started after with the registration it had (`%APPDATA%\gasho\senju.json`, outside its folder).
+pub fn update_senju_windows(releases: &str) -> Result<Vec<String>, String> {
+    let (_, archive, bytes) = fetch(&agent(), releases, "windows-x64")?;
+    let dir = windows_programs("gasho-senju")?;
+    if running(SENJU_WINDOWS) {
+        stop(SENJU_WINDOWS)?;
+    }
+    let replaced = unpack(&bytes, &archive.file, &dir);
+    let started = start(&dir.join(SENJU_WINDOWS), &["run"]);
+    replaced?;
+    started?;
     Ok(Vec::new())
 }
 
