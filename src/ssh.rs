@@ -10,9 +10,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 
-#[allow(unused_imports)]
-use crate::install::quote;
-
 /// The programs and the config the installer runs ssh with.
 #[derive(Debug, Clone)]
 pub struct Ssh {
