@@ -14,6 +14,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use egpui::{ActiveTheme, TextInput, TextInputEvent};
+#[allow(unused_imports)]
+use ureq::Agent;
 use gasho_installer::dashboard::{self as table, Column, Dashboard};
 use gasho_installer::flow::{Action, Flow, Job, RowId, Screen, Step};
 use gasho_installer::hosts::{self, AddError, Destination};

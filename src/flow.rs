@@ -10,6 +10,10 @@
 use crate::hosts::Destination;
 use crate::state::Saved;
 use crate::system::{Os, System};
+#[allow(unused_imports)]
+use crate::ssh::Ssh;
+#[allow(unused_imports)]
+use gpui::App;
 
 /// What a row says of a machine whose OS or CPU Gasho has no release for.
 const UNSUPPORTED: &str = "この機器の OS と CPU には入れられません";
