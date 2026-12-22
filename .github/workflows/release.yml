@@ -26,8 +26,8 @@
 #
 # The plan job decides what to release, the native job builds the program on a runner of each machine (it carries the
 # version, so after it is written), the pack job packs them and checks them, the open job unpacks each archive on a
-# runner of its machine and opens the program's window there (scripts/open.ts), and the publish job tags and
-# publishes. All build from the commit the plan chose (ref): the gitlink, or a tag of an earlier run still to publish.
+# runner of its machine, opens the program's window there (scripts/open.ts) and has it replace itself as its own update
+# does (scripts/self-update.ts), and the publish job tags and publishes. All build from the commit the plan chose (ref): the gitlink, or a tag of an earlier run still to publish.
 #
 # A pull request that changes the program or this file or the scripts runs it as a trial, since a workflow_dispatch
 # workflow can be started only once it is on the default branch: the plan is release.ts trial (the commit of the pull
@@ -181,7 +181,8 @@ jobs:
           overwrite: true
 
   # Each archive, unpacked on a runner of its machine as a person would, and its program started: it must say its
-  # window opened (scripts/open.ts). On Linux, on an X display of its own (Xvfb) with Mesa's renderers in software, and
+  # window opened (scripts/open.ts). Then it replaces itself with another, as its own update does
+  # (scripts/self-update.ts). On Linux, on an X display of its own (Xvfb) with Mesa's renderers in software, and
   # with the libraries of a desktop only: no build tools.
   open:
     name: open (${{ matrix.platform }})
@@ -221,9 +222,13 @@ jobs:
         run: |
           Xvfb :99 -screen 0 1440x900x24 -nolisten tcp &
           for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
-          DISPLAY=:99 node scripts/open.ts linux-x64
+          export DISPLAY=:99
+          node scripts/open.ts linux-x64
+          node scripts/self-update.ts linux-x64
       - if: matrix.platform != 'linux-x64'
         run: node scripts/open.ts ${{ matrix.platform }}
+      - if: matrix.platform != 'linux-x64'
+        run: node scripts/self-update.ts ${{ matrix.platform }}
 
   publish:
     needs: [plan, pack, open]
