@@ -13,7 +13,7 @@
 //!   update does; gasho-hub first, as a new gasho-web may need a new gasho-hub
 //! - Senju: its install.sh without a code, which updates the gasho-senju registered before and keeps its registration
 //!   (a Windows one on this computer: [`release::update_senju_windows`])
-//! - Gasho.GPUI, on this computer: [`release::update_gpui`]
+//! - Gasho.GPUI, on this computer: [`release::Gpui::update`]
 //!
 //! The installer replaces itself ([`crate::self_update`]), or opens its release's page where it cannot ([`Way`]).
 
@@ -230,11 +230,7 @@ pub fn run(
             let script = install::fetch_and_run(&format!("{releases}/{}/install.sh", Program::Senju.path()), "", false);
             install::outcome(&install::run_on(ssh, destination, &script)?)
         }
-        Column::Desktop => release::update_gpui(
-            &format!("{releases}/{}", Program::Gpui.path()),
-            &release::gpui_dir()?,
-            true,
-        ),
+        Column::Desktop => release::Gpui::here()?.update(&format!("{releases}/{}", Program::Gpui.path()), true),
         Column::Claude => Err("Claude Code はインストーラーからは更新しません".to_owned()),
     }
 }
