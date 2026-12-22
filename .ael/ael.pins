@@ -6,6 +6,11 @@
           "file": "src/release.rs",
           "signature_hash": "a4211dfb38bcf1b77fc434b224bc9cc8e4b64daefbd2ee1a70783b7c3c1e9ce1",
           "body_hash": "4705c65339392b045c2b21a6ab23f3ae29777195b44e0f8a0bd51b69f86eca79"
+        },
+        "tests::self_update::an_archive_that_is_not_the_manifests_or_not_whole_is_not_put_in": {
+          "file": "tests/self_update.rs",
+          "signature_hash": "b81e5e7442a6cc045a5d4c7ef0f65ec6532969b10c0daef534839def82c230ee",
+          "body_hash": "684761c9d7bb9c6e429dfd1a5acb040ba3454195072c0c221aba115e1990299f"
         }
       }
     },
@@ -57,6 +62,15 @@
           "file": "tests/dashboard.rs",
           "signature_hash": "072ba56fff38cba53d0f1c4aca1721356a234fd6d41940e30dcc77e237d1d838",
           "body_hash": "2a88c53288b85b26ec7a79d7bdce59399b86b3e37f936ab9aab8ad3b6c73c2e3"
+        }
+      }
+    },
+    "invariant.installer_goes_back_when_new_one_does_not_open": {
+      "verifier_symbols": {
+        "tests::self_update::with_programs::a_new_version_that_does_not_open_gives_its_place_back_to_the_one_before": {
+          "file": "tests/self_update.rs",
+          "signature_hash": "54427a26cd5bbc8572283486fd50ada2b4b0b327a648d78037b7789b46c73794",
+          "body_hash": "ae2268c1dccedcf97e07cd34c54a2a6d81de084614adedfa3a379d0ca159f3c5"
         }
       }
     },
