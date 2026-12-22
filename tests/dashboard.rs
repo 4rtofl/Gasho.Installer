@@ -11,6 +11,9 @@
 //! (1), the updates one at a time until each is the new version (2, as far as the work they start), that all are the
 //! latest (3), an update that fails on its own cell (4), Gasho.GPUI not replaced while it replaces itself (5), and the
 //! installer's new release (6).
+//!
+//! And those of the installer's own update (4rtofl/Gasho.Epic#1199), as far as the table goes: 「更新する」 (1), its
+//! failure (2), and 「開く」 where it cannot replace itself (4). The rest are in tests/self_update.rs.
 
 mod common;
 
@@ -19,7 +22,7 @@ use gasho_installer::flow::{RowId, Tone};
 use gasho_installer::hosts::{AddError, Destination};
 use gasho_installer::status::{Claude, Status};
 use gasho_installer::system::{Os, System};
-use gasho_installer::update::{Latest, Program};
+use gasho_installer::update::{Latest, NewInstaller, Program, Way};
 
 fn linux(desktop: bool) -> System {
     System {
@@ -92,6 +95,9 @@ fn cells(dashboard: &Dashboard, row: RowId) -> Vec<Cell> {
 fn installed(version: &str) -> Cell {
     Cell::Installed(version.into())
 }
+
+/// A cell with 「インストール」 in [`after_the_first_run`]: gasho-daemon on nas.
+const TO_INSTALL: (RowId, Column) = (RowId::Machine(2), Column::Daemon);
 
 /// The table after a first run that put gasho-hub and gasho-daemon on studio, gasho-daemon on gpu-box, and Gasho.GPUI
 /// and Senju on this computer (a Mac), with nas and winbox reached but given nothing.
@@ -661,14 +667,73 @@ fn a_latest_version_that_cannot_be_read_is_a_failure_on_its_cells() {
     );
 }
 
+/// What 「更新を調べる」 read: 1.111.0 of every program, and of the installer, which goes in by `way`.
+fn with_installer(way: Way) -> Latest {
+    let mut read = latest("1.111.0");
+    read.installer = Ok(Some(NewInstaller {
+        version: "1.111.0".into(),
+        way,
+    }));
+    read
+}
+
 #[test]
 fn a_new_release_of_the_installer_is_told() {
     let mut dashboard = after_the_first_run();
     assert_eq!(dashboard.installer_update(), None);
-    let mut with_installer = latest("1.110.0");
-    with_installer.installer = Ok(Some("1.111.0".into()));
-    checked(&mut dashboard, with_installer);
-    assert_eq!(dashboard.installer_update(), Some("1.111.0"));
+    // Where it cannot replace itself, it is told with 「開く」, and nothing is there to press for an update.
+    for way in [Way::Page, Way::Move] {
+        checked(&mut dashboard, with_installer(way));
+        let told = dashboard.installer_update().expect("the new release");
+        assert_eq!((told.version.as_str(), told.way), ("1.111.0", way));
+        assert_eq!(dashboard.update_installer(), None);
+        assert!(!dashboard.replacing());
+    }
+}
+
+#[test]
+fn the_installer_updates_itself_once_pressed_and_can_be_pressed_again_after_a_failure() {
+    let mut dashboard = after_the_first_run();
+    checked(&mut dashboard, with_installer(Way::Replace));
+    assert!(!dashboard.replacing());
+
+    let job = dashboard.update_installer().expect("「更新する」");
+    let update = Job::UpdateInstaller {
+        version: "1.111.0".into(),
+    };
+    assert_eq!(job, update);
+    assert!(dashboard.replacing());
+    // The installer ends once its update is ready: no other work starts, which would stop with it.
+    assert_eq!(dashboard.update_installer(), None);
+    assert_eq!(dashboard.check(), None);
+    assert_eq!(dashboard.update_all(), None);
+    let (row, column) = TO_INSTALL;
+    assert_eq!(dashboard.press(row, column), None);
+
+    let failed = Ended::Finished(Err("SHA-256 が manifest と違います".into()));
+    assert!(dashboard.finished(&job, failed).is_empty());
+    assert!(!dashboard.replacing() && !dashboard.replaced());
+    let why = dashboard.installer_failure().expect("why it failed");
+    assert!(why.contains("SHA-256"), "{why}");
+
+    assert_eq!(dashboard.update_installer(), Some(update));
+    assert_eq!(dashboard.installer_failure(), None);
+    dashboard.finished(&job, Ended::Finished(Ok(vec![])));
+    assert!(dashboard.replaced());
+}
+
+#[test]
+fn the_installer_does_not_update_itself_while_it_works_on_a_machine() {
+    let mut dashboard = after_the_first_run();
+    checked(&mut dashboard, with_installer(Way::Replace));
+    let (row, column) = TO_INSTALL;
+    let install = dashboard.press(row, column).expect("「インストール」");
+    assert!(dashboard.working());
+    assert_eq!(dashboard.update_installer(), None);
+
+    dashboard.finished(&install, Ended::Finished(Err("404".into())));
+    assert!(!dashboard.working());
+    assert!(dashboard.update_installer().is_some());
 }
 
 /// Reads the latest releases and replaces Gasho.GPUI from an HTTP server of the test's own, in place of
@@ -679,10 +744,10 @@ mod over_http {
     use std::io::Write as _;
 
     use gasho_installer::release;
-    use gasho_installer::update::{self, Program};
+    use gasho_installer::update::{self, NewInstaller, Program, Way};
     use sha2::{Digest, Sha256};
 
-    use super::common;
+    use super::common::{self, tar_gz};
 
     fn manifest(version: &str) -> Vec<u8> {
         format!(r#"{{"version": "{version}", "platforms": {{}}}}"#).into_bytes()
@@ -715,21 +780,14 @@ mod over_http {
         assert!(why.contains("522"), "{why}");
         // A version not x.y.z is not taken as one.
         assert!(of(Program::Senju).is_err());
-        // A draft is not out yet; a pre-release is, on Beta.
-        assert_eq!(latest.installer, Ok(Some("1.111.0".into())));
+        // A draft is not out yet; a pre-release is, on Beta. This test's program is not one a release's archive unpacks.
+        let new = NewInstaller {
+            version: "1.111.0".into(),
+            way: Way::Page,
+        };
+        assert_eq!(latest.installer, Ok(Some(new)));
 
         assert_eq!(update::check(&base, &installer, "1.111.0").installer, Ok(None));
-    }
-
-    fn tar_gz(name: &str, text: &[u8]) -> Vec<u8> {
-        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        let mut builder = tar::Builder::new(gz);
-        let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
-        header.set_mode(0o755);
-        header.set_cksum();
-        builder.append_data(&mut header, name, text).unwrap();
-        builder.into_inner().unwrap().finish().unwrap()
     }
 
     #[test]
