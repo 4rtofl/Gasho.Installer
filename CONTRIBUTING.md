@@ -24,7 +24,7 @@ main のルールセットは、PR に次のチェックを求めます。すべ
   - fork からの PR には付きません。fork からの PR は受け付けません（[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md)）
   - 判定と付け方は、[Gasho.Epic の README の「sub PR の自動マージ」](https://github.com/4rtofl/Gasho.Epic/blob/main/README.md#承認の要る-epic-の-sub-prepic-approved)にあります
 
-ほかに、プログラム（`src/`・`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`）・`release.yml`・`scripts/`・`macos/scripts/` を変えた PR では、`release.yml` の試しが流れます（`native (<machine>)`・`pack`・`open (<machine>)`。下の「リリース」）。必須ではありませんが、`open (<machine>)` が落ちた PR は、その OS でウィンドウが開かないので、直してからマージします。
+ほかに、プログラム（`src/`・`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`）・`release.yml`・`scripts/`・`macos/scripts/` を変えた PR では、`release.yml` の試しが流れます（`native (<machine>)`・`pack`・`open (<machine>)`。下の「リリース」）。必須ではありませんが、`open (<machine>)` が落ちた PR は、その OS でウィンドウが開かないか、インストーラーが自分を更新できないので、直してからマージします。
 
 CI の `ael`（下の「AEL」）も、すべての PR と main への push で流れます。必須のチェックではありません（2 週の様子見のあとに、必須にするかを別の Issue で決める。[4rtofl/Gasho.Epic#1200](https://github.com/4rtofl/Gasho.Epic/issues/1200)）。
 
@@ -81,7 +81,7 @@ cp "$TMPDIR/ael-pins/ael.pins" .ael/ael.pins
 - タグ：`installer-v<版>`（例：`installer-v1.107.0`）。`scripts/release.ts` が gitlink のコミットに打ち、タグだけを push します。手で打たず、版も手で上げません
 - 成果物：`gasho-installer-darwin-arm64.zip`（`Gasho Installer.app`）・`gasho-installer-linux-x64.tar.gz`（`gasho-installer`）・`gasho-installer-windows-x64.zip`（`gasho-installer.exe`）・`manifest.json`、それぞれの attestation
 - 起動：4rtofl/Gasho.Epic の Worker（`infra/release-trigger`）が、15 分ごとに `release.yml` を `workflow_dispatch` で起動します（Gasho.Senju と同じ Cron）。手でも起動できます
-- 公開の前に、3 つの OS のランナーで、展開して開き、ウィンドウが開くことを確かめます（`open (<machine>)`。`scripts/open.ts`）
+- 公開の前に、3 つの OS のランナーで、展開して開き、ウィンドウが開くこと（`scripts/open.ts`）と、インストーラーが自分を置き換え、開かない版からは前の版に戻ること（`scripts/self-update.ts`）を確かめます（`open (<machine>)`）
 - Actions の secret（macOS の署名と公証。gasho-daemon・gasho-hub・gasho-senju と同じもの。1 つでも無いと macOS の job が落ち、リリースは出ない）：`APPLE_DEVELOPER_ID_P12`・`APPLE_DEVELOPER_ID_PASSWORD`・`APPLE_TEAM_ID`・`APPLE_NOTARY_KEY`・`APPLE_NOTARY_KEY_ID`・`APPLE_NOTARY_ISSUER_ID`。中身は [README の「macOS の署名と公証の secret」](README.md#macos-の署名と公証の-secret)にあります
 - Actions の変数：`INSTALLER_PRERELEASE`（`true` の間は pre-release として公開する）
 - Windows のものは署名しません（Gasho.GPUI と同じ。[4rtofl/Gasho.Epic#998](https://github.com/4rtofl/Gasho.Epic/issues/998)）

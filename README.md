@@ -49,7 +49,19 @@ SPDX-License-Identifier: MPL-2.0
 - 順番は、Hub・Daemon・Senju・Desktop アプリの列の順、同じ列の中は行の順です。1 つが失敗しても、そのセルに「更新できません」と出して、残りを続けます。更新したセルは、その行を読み直します
 - 読めない `latest.json` があると、そのセルに「調べられません」と出し、行に理由を出します（ほかのセルは調べます）
 - Desktop アプリを置き換える間は、置き場のフォルダの名前に `.lock` を付けたファイル（macOS と Linux は `~/.local/share/gasho/gpui.lock`、Windows は `%LOCALAPPDATA%\Programs\gasho-gpui.lock`）をロックします。ほかがロックしているときは、Desktop アプリが自分で更新しているとみて、置き換えません。Desktop アプリが自分で更新するとき（[4rtofl/Gasho.Epic#998](https://github.com/4rtofl/Gasho.Epic/issues/998)）も、置き換える間は同じファイルをロックします（Unix は `flock`、Windows は `LockFileEx`。Rust では `std::fs::File::try_lock`）
-- インストーラー自身は置き換えません。[Releases](https://github.com/4rtofl/Gasho.Installer/releases) に今より新しい `installer-v<版>` があると、上の帯に「インストーラー <版> が出ています」と、そのリリースのページを開くボタンを出します
+
+### インストーラー自身の更新
+
+「更新を調べる」は、[Releases](https://github.com/4rtofl/Gasho.Installer/releases) に今より新しい `installer-v<版>` があるかも調べます。あると、上の帯に「インストーラー <版> が出ています」と「更新する」を出します（[4rtofl/Gasho.Epic#1199](https://github.com/4rtofl/Gasho.Epic/issues/1199)）。押すまで置き換えません。
+
+1. そのリリースの `manifest.json` と、この機械のアーカイブを落とし、大きさと SHA-256 を確かめる。インストーラーの隣のフォルダ `.gasho-installer-update` に展開し、新しい版が `--version` に答えるかを見る。ここまでに失敗すると、何も変えずに理由を出す
+2. 自分を `--replace` で起動して終わる。起動した側は、インストーラーが終わるのを待ち、今の版を `.gasho-installer-update` に移して、同じ場所に新しい版を置き、開く。置き換えるのは、macOS は `Gasho Installer.app`、Linux は `gasho-installer`、Windows は `gasho-installer.exe`
+3. 新しい版は、ウィンドウを開くと `.gasho-installer-update` を前の版ごと消す。60 秒のうちに開かなければ、前の版を元の場所に戻して開き直し、理由を出す
+
+- インストーラーを終えるので、マシンに入れたり更新したりしている間は「更新する」を押せません。落としている間は、ほかの仕事を始められません
+- 同時に 2 つは更新しません（`installer.json` の隣の `installer-update.lock` をロックする）
+- 置き場のフォルダに書けないときと、リリースのアーカイブを展開した形でないときは、「更新する」の代わりに、リリースのページを開く「開く」を出します
+- macOS は、ブラウザーで落としたアプリを移さずに開くと、書き込めない場所に写して動かします（App Translocation）。このときは「開く」と一緒に、アプリケーションフォルダに移して開き直すと更新できることを出します
 
 ## 入れ方
 
@@ -61,14 +73,16 @@ SPDX-License-Identifier: MPL-2.0
 | `gasho-installer-linux-x64.tar.gz` | Linux（x86_64。glibc 2.35 以降: Ubuntu 22.04・Debian 12 以降） | `gasho-installer` |
 | `gasho-installer-windows-x64.zip` | Windows（x64） | `gasho-installer.exe`（署名していない。初めて開くと SmartScreen が止めることがある） |
 
+macOS では、展開した `Gasho Installer.app` を「アプリケーション」フォルダに移してから開きます。移さずに開くと、インストーラーが自分を更新できません（上の「インストーラー自身の更新」）。
+
 Linux では、X11 か Wayland のデスクトップの上で開きます。デスクトップに入っているライブラリ（`libxkbcommon`・`libxkbcommon-x11`・`libwayland-client`・`libxcb`・`libfontconfig`・`libfreetype` と、Vulkan か OpenGL の描画）で動きます。
 
 ## 作り
 
 - [GPUI](https://www.gpui.rs/) と、その部品の [egpui](https://crates.io/crates/egpui) で描きます。版は Gasho.GPUI と同じで、色も Gasho.GPUI のもの（`src/theme.rs`）です
-- `src/lib.rs` の下：画面を持たない初回の流れとダッシュボード。手順と行と押したときの仕事（`flow.rs`）、ダッシュボードの表と押したときの仕事（`dashboard.rs`）、マシンに入っているものと版（`status.rs`）、新しい版と更新（`update.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、「ログインする」の端末（`terminal.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
+- `src/lib.rs` の下：画面を持たない初回の流れとダッシュボード。手順と行と押したときの仕事（`flow.rs`）、ダッシュボードの表と押したときの仕事（`dashboard.rs`）、マシンに入っているものと版（`status.rs`）、新しい版と更新（`update.rs`）、インストーラー自身の更新（`self_update.rs`）、SSH の行き先の一覧と確かめ（`hosts.rs`・`ssh.rs`）、機器の OS と CPU（`system.rs`）、機器に流す仕事（`install.rs`）、Gasho.GPUI と gasho-senju のアーカイブ（`release.rs`）、残す設定（`state.rs`）、「ログインする」の端末（`terminal.rs`）、タイトルの動き（`title.rs`）。`tests/` が完了の条件を確かめる
 - `src/ui/`：ウィンドウの画面（タイトル・手順 1〜4・ダッシュボード）。手順 3 の画像は `src/assets/gpui-home.png`
-- `src/main.rs`：ウィンドウを開く。`gasho-installer --version` は版を出す。`GASHO_INSTALLER_QUIT_WHEN_OPEN=1` を付けると、ウィンドウが描かれたところで `gasho-installer: the window opened` と出して終わる（リリースの確かめが使う）
+- `src/main.rs`：ウィンドウを開く。`gasho-installer --version` は版を出す。`GASHO_INSTALLER_QUIT_WHEN_OPEN=1` を付けると、ウィンドウが描かれたところで `gasho-installer: the window opened` と出して終わる（リリースの確かめが使う）。`--replace`・`--updated`・`--not-updated` は、インストーラー自身の更新が使う（前の版が新しい版を開くので、名前と意味を変えない）
 - `macos/scripts/`：`Gasho Installer.app` の組み立て（`bundle.sh`）・署名（`sign.sh`）・公証（`notarize.sh`）
 - `scripts/`：リリースの組み立て・詰め・確かめ・公開（Node.js 24。npm のパッケージは使わない）
 - `.ael/`：設計（コンポーネントとその境界、禁じる依存とその理由、いつも成り立つこと）。[AEL](https://ael.sh/docs/) の KCL で書き、CI の `ael` がコードと突き合わせる（[CONTRIBUTING.md の「AEL」](CONTRIBUTING.md#ael)）
@@ -86,6 +100,7 @@ Linux では、X11 か Wayland のデスクトップの上で開きます。デ�
   - windows-x64（windows-latest）：C のランタイムを中に入れて（`crt-static`）組みます。署名はしません（Gasho.GPUI と同じ。4rtofl/Gasho.Epic#998）
 - `scripts/pack.ts` が `dist/release/` に、上の「入れ方」の 3 つのアーカイブと `manifest.json`（版と、ファイルごとの名前・SHA-256・大きさ）を作り、`scripts/check-release.ts` が中身を確かめます
 - `scripts/open.ts` が、それぞれのアーカイブを、その OS のランナーで人と同じように展開して開き、ウィンドウが開くことを確かめます（`open (<machine>)`。Linux は Xvfb の画面と、Mesa のソフトウェアの描画で）。開かなければ公開しません
+- 続けて `scripts/self-update.ts` が、同じランナーで、インストーラーに自分を置き換えさせます。新しい版が元の場所で開くことと、開かない版のときに前の版に戻ることを確かめます。失敗すると公開しません
 - アーカイブには provenance（artifact attestations）を付けます
 
 ### macOS の署名と公証の secret
@@ -117,5 +132,6 @@ node scripts/native.ts <machine>  # native/<machine>/ に組む（darwin-arm64�
 node scripts/pack.ts              # native/ の分から dist/release/ を作る
 node scripts/check-release.ts     # dist/release/ を確かめる
 node scripts/open.ts <machine>    # dist/release/ のその機械のアーカイブを展開して開く（その OS の上で）
+node scripts/self-update.ts <machine>  # そのアーカイブのインストーラーに、自分を置き換えさせる（その OS の上で）
 node scripts/release.ts plan      # 次に公開する版を見る（gh が要る）
 ```

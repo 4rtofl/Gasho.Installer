@@ -14,7 +14,7 @@ ael.Requirement("first_run_installs_gasho") {
 
 ael.Requirement("dashboard_keeps_machines_current") {
     title = "表でマシンを新しく保つ"
-    statement = "初回のあとの表で、マシンごとに入っているものと版を示し、古いものをまとめて更新できる。"
+    statement = "初回のあとの表で、マシンごとに入っているものと版を示し、古いものをまとめて更新でき、インストーラー自身も更新できる。"
 }
 
 ael.Requirement("release_opens_on_each_os") {
@@ -90,12 +90,25 @@ ael.Invariant("archive_matches_manifest") {
     title = "manifest と合うものだけ展開する"
     category = "security"
     statement = "大きさか SHA-256 が manifest と違うアーカイブは、展開も置き換えもしない。"
-    scope = [ref.component("release")]
+    scope = [ref.component("release"), ref.component("self_update")]
 }
 
 impl.Bind(ref.invariant("archive_matches_manifest")) {
-    verified_by = [impl.symbol("an_archive_whose_size_or_sha256_is_not_the_manifests_is_refused", file = "src/release.rs", purpose = "check が、中身か大きさの違うものを断り、合うものだけを通すことを確かめる。")]
-    unverified = [impl.Gap {reason = "試験は check だけを呼ぶ。fetch が check を飛ばして展開しても、それを捕まえる試験は無い。"}]
+    verified_by = [
+        impl.symbol("an_archive_whose_size_or_sha256_is_not_the_manifests_is_refused", file = "src/release.rs", purpose = "check が、中身か大きさの違うものを断り、合うものだけを通すことを確かめる。")
+        impl.symbol("an_archive_that_is_not_the_manifests_or_not_whole_is_not_put_in", file = "tests/self_update.rs", purpose = "インストーラー自身の更新が、大きさか SHA-256 の違うものと途中で切れたものを断り、今の版に触らないことを確かめる。アーカイブを落とす release の archive は、Gasho.GPUI と Senju も通る。")
+    ]
+}
+
+ael.Invariant("installer_goes_back_when_new_one_does_not_open") {
+    title = "開かない版からは前の版に戻る"
+    category = "safety"
+    statement = "インストーラーの新しい版が、置き換えたあとにウィンドウを開かなければ、前の版が元の場所に戻って開き直す。"
+    scope = [ref.component("self_update")]
+}
+
+impl.Bind(ref.invariant("installer_goes_back_when_new_one_does_not_open")) {
+    verified_by = [impl.symbol("a_new_version_that_does_not_open_gives_its_place_back_to_the_one_before", file = "tests/self_update.rs", purpose = "新しい版がすぐ終わるときと、開かずに止まるときに、前の版が元の場所に戻り、理由を渡されて開き直すことを確かめる。")]
 }
 
 ael.Invariant("gpui_not_replaced_while_it_updates_itself") {
