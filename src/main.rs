@@ -103,8 +103,11 @@ fn main() {
             cx.spawn(async move |cx| {
                 opening.await.expect("open the window");
                 cx.update(|cx| cx.activate(true));
-                // It may wait for the one that replaced this installer to end, so not on the window's thread.
-                cx.background_executor().spawn(async move { settle() }).await;
+                // Once only: a second one, still waiting for the lock, would remove the folder of a next update.
+                if !quit_when_open {
+                    // It may wait for the one that replaced this installer to end, so not on the window's thread.
+                    cx.background_executor().spawn(async move { settle() }).await;
+                }
             })
             .detach();
         });
