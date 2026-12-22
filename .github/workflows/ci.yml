@@ -10,11 +10,16 @@
 # pull request changing the program runs as a trial.
 # And the design in .ael/ against the code (the job ael, below).
 #
+# A draft pull request leaves macOS out, since its runners are few: marking it ready for review runs it all, macOS too,
+# without a push (4rtofl/Gasho.Epic#1435). It is left out of the matrix, not skipped by an `if`: GitHub counts a skipped
+# job as passed, and the check darwin-arm64 must not be there until macOS has run.
+#
 # The jobs keep their target/ with Swatinem/rust-cache: only a run on main saves it, and a pull request reads main's.
 name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -63,15 +68,12 @@ jobs:
 
   other:
     name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.platform == 'darwin-arm64' && 'macos-15' || 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: darwin-arm64
-            os: macos-15
-          - platform: windows-x64
-            os: windows-latest
+        # No macOS in a draft (above). On a push to main there is no pull request, so both.
+        platform: ${{ fromJSON(github.event.pull_request.draft && '["windows-x64"]' || '["darwin-arm64", "windows-x64"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2

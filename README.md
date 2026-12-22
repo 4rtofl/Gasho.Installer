@@ -108,7 +108,7 @@ Linux では、X11 か Wayland のデスクトップの上で開きます。デ�
 `workflow_dispatch` の workflow は、既定のブランチに入るまで手で流せません。そのため、プログラム（`src/`・`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`）・`release.yml`・`scripts/`・`macos/scripts/` を変えた PR では、`release.yml` が試しとして流れます。
 
 - plan は `scripts/release.ts trial` です。PR のコミットを、ソースの版（`0.1.0`）のまま組みます。gitlink・`versions.json`・GitHub の API は読みません
-- 3 つの OS で組み、詰めて、本当のリリースと同じ確かめをし、3 つの OS で開きます。できたファイルは Artifact `release` に入ります（`gh run download <run> -R 4rtofl/Gasho.Installer -n release`）
+- 3 つの OS（Draft の PR では、macOS を除く 2 つ）で組み、詰めて、本当のリリースと同じ確かめをし、組んだ OS で開きます。できたファイルは Artifact `release` に入ります（`gh run download <run> -R 4rtofl/Gasho.Installer -n release`）
 - 権限は読むだけです。タグ・リリース・attestation を作らず、secret も使いません。`Gasho Installer.app` は、その run で作って捨てる証明書で署名し、公証しません
 
 ```sh

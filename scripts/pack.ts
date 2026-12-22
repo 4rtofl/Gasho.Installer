@@ -14,7 +14,7 @@
 //
 // The version is that of Cargo.toml's [package] (release.ts writes it there and in Cargo.lock). With
 // GASHO_NATIVE_REQUIRED=1 (the release, and its trial in a pull request), the program missing for one of
-// RELEASE_TARGETS fails the build.
+// RELEASE_TARGETS fails the build, but for those of GASHO_INSTALLER_WITHOUT (the trial of a draft: native.ts).
 //
 // The .zip of Windows is written here, with zlib, rather than by a zip command: the release job and the tests have no
 // need of one, and the same files give the same bytes.
@@ -24,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { installerVersion, PACKAGE } from "./cargo.ts";
-import { NATIVE, nativeFile, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
+import { NATIVE, nativeFile, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash, wantedTargets } from "./native.ts";
 
 export const MANIFEST = "manifest.json";
 
@@ -173,7 +173,7 @@ export function pack(root = ROOT): Manifest {
 
   const platforms = Object.keys(RELEASE_TARGETS).filter((p) => fs.existsSync(path.join(native, p, nativeFile(p))));
   if (platforms.length === 0) throw new Error("no gasho-installer built in native/: build it first (scripts/native.ts)");
-  const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
+  const missing = wantedTargets().filter((p) => !platforms.includes(p));
   if (process.env.GASHO_NATIVE_REQUIRED === "1" && missing.length > 0) throw new Error(`no gasho-installer built for ${missing.join(", ")} in native/`);
 
   // Only the programs built from this source.
