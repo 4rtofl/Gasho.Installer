@@ -16,7 +16,7 @@ use crate::system::{self, System, probe_lines};
 pub struct Claude {
     /// The first word of `claude --version`: `2.1.11`.
     pub version: String,
-    /// Where it is on the machine: what 「ログインする」 runs.
+    /// Where it is on the machine, an absolute path: what 「ログインする」 runs.
     pub path: String,
     pub logged_in: bool,
 }
@@ -87,14 +87,17 @@ pub fn parse(succeeded: bool, stdout: &str, stderr: &str) -> Result<Status, Stri
             .and_then(|said| said.split_whitespace().last())
             .map(str::to_owned)
     };
-    let claude = value("claude_path").map(|path| Claude {
-        version: value("claude")
-            .and_then(|said| said.split_whitespace().next())
-            .unwrap_or_default()
-            .to_owned(),
-        path: path.to_owned(),
-        logged_in: value("claude_login") == Some("yes"),
-    });
+    // Claude Code is used at an absolute path without control characters, and is not there otherwise.
+    let claude = value("claude_path")
+        .filter(|path| path.starts_with('/') && !path.contains(char::is_control))
+        .map(|path| Claude {
+            version: value("claude")
+                .and_then(|said| said.split_whitespace().next())
+                .unwrap_or_default()
+                .to_owned(),
+            path: path.to_owned(),
+            logged_in: value("claude_login") == Some("yes"),
+        });
     Ok(Status {
         system,
         hub: version("hub"),
