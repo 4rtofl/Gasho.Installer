@@ -6,14 +6,16 @@
 //! machine's archive (its file, size and SHA-256, as their scripts/pack.ts write it), and the archive is at
 //! `<releases>/<version>/<file>`. An archive whose size or SHA-256 is not the manifest's is not unpacked.
 //!
-//! - Gasho.GPUI goes in `~/.local/share/gasho/gpui/` (`$XDG_DATA_HOME`), with the command `~/.local/bin/gasho-gpui`
-//!   and, on Linux, its entry among the desktop's applications; on Windows in
-//!   `%LOCALAPPDATA%\Programs\gasho-gpui\`. It is registered with gasho-hub as a browser is, and the registration is
-//!   written into its gpui.json. Its version is written beside it ([`GPUI_VERSION`]): its program says none.
+//! - Gasho.GPUI ([`Gpui`]) goes in `~/.local/share/gasho/gpui/` (`$XDG_DATA_HOME`), with the command
+//!   `~/.local/bin/gasho-gpui` and, on Linux, its entry among the desktop's applications; on Windows in
+//!   `%LOCALAPPDATA%\Programs\gasho-gpui\`. Its version is written beside it ([`GPUI_VERSION`]): its program says none.
+//!   On a Mac it goes in `/Applications` as an app ([`GPUI_APP`]), whose Info.plist says its version, and the command
+//!   points into it: Finder opens a bare program in Terminal (4rtofl/Gasho.Epic#1441). It is registered with gasho-hub
+//!   as a browser is, and the registration is written into its gpui.json.
 //! - Senju on Windows goes in `%LOCALAPPDATA%\Programs\gasho-senju\`, registers itself, and starts at each logon
 //!   (Senju's install.sh does all this on the others: [`crate::install::senju`]).
 //!
-//! Each is updated in its folder from the dashboard ([`update_gpui`], [`update_senju_windows`]): the one that runs is
+//! Each is updated in its folder from the dashboard ([`Gpui::update`], [`update_senju_windows`]): the one that runs is
 //! closed first and opened again after, and its registration stays.
 
 use std::collections::BTreeMap;
@@ -71,12 +73,16 @@ pub(crate) fn agent() -> ureq::Agent {
         .into()
 }
 
-pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+/// What is at `url`: `None` when the server has nothing there (404).
+fn find(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
     let mut response = agent
         .get(url)
         .call()
         .map_err(|e| format!("{url} につながりません: {e}"))?;
     let status = response.status().as_u16();
+    if status == 404 {
+        return Ok(None);
+    }
     if status != 200 {
         return Err(format!("{url} が {status} を返しました"));
     }
@@ -85,7 +91,12 @@ pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>,
         .with_config()
         .limit(limit)
         .read_to_vec()
+        .map(Some)
         .map_err(|e| format!("{url} を読めません: {e}"))
+}
+
+pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    find(agent, url, limit)?.ok_or_else(|| format!("{url} が 404 を返しました"))
 }
 
 fn manifest(agent: &ureq::Agent, releases: &str) -> Result<Manifest, String> {
@@ -117,9 +128,13 @@ pub fn check(bytes: &[u8], archive: &Archive) -> Result<(), String> {
     Ok(())
 }
 
-/// The version and the archive of `platform` of the latest release at `releases`, checked.
-fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(String, Archive, Vec<u8>), String> {
-    let manifest = manifest(agent, releases)?;
+/// The archive of `platform` that `manifest`, of the latest release at `releases`, names, checked.
+fn archive(
+    agent: &ureq::Agent,
+    releases: &str,
+    manifest: &Manifest,
+    platform: &str,
+) -> Result<(Archive, Vec<u8>), String> {
     let archive = manifest.platforms.get(platform).cloned().ok_or_else(|| {
         format!(
             "{releases} の {} に {platform} 向けのものがありません",
@@ -132,6 +147,13 @@ fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(String,
         archive.size + 1,
     )?;
     check(&bytes, &archive)?;
+    Ok((archive, bytes))
+}
+
+/// The version and the archive of `platform` of the latest release at `releases`, checked.
+fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(String, Archive, Vec<u8>), String> {
+    let manifest = manifest(agent, releases)?;
+    let (archive, bytes) = archive(agent, releases, &manifest, platform)?;
     Ok((manifest.version, archive, bytes))
 }
 
@@ -183,8 +205,8 @@ fn windows_programs(name: &str) -> Result<PathBuf, String> {
     Ok(local.join("Programs").join(name))
 }
 
-/// Where Gasho.GPUI goes on this computer.
-pub fn gpui_dir() -> Result<PathBuf, String> {
+/// The folder of Gasho.GPUI's program on this computer.
+fn gpui_dir() -> Result<PathBuf, String> {
     if cfg!(windows) {
         return windows_programs("gasho-gpui");
     }
@@ -195,25 +217,23 @@ pub fn gpui_dir() -> Result<PathBuf, String> {
     Ok(data.join("gasho").join("gpui"))
 }
 
-/// The file in Gasho.GPUI's folder that says the version the installer put in.
+/// The file in the folder of Gasho.GPUI's program that says the version the installer put in. An app has none, which
+/// would break its signature.
 pub const GPUI_VERSION: &str = "version";
 
 /// The name of Gasho.GPUI's program, and of its process.
 const GPUI_PROGRAM: &str = if cfg!(windows) { "gasho-gpui.exe" } else { "gasho-gpui" };
+/// Gasho.GPUI's app on a Mac: what the archive `<platform>-app` of a release has.
+pub const GPUI_APP: &str = "Gasho Canary.app";
+/// The `CFBundleIdentifier` of [`GPUI_APP`] (Gasho.GPUI's `edition::BUNDLE_ID`). An app of the same name with another is
+/// someone else's.
+pub const GPUI_APP_ID: &str = "org.4rtofl.gasho-gpui-canary";
 /// The name of Senju's program on Windows, and of its process.
 const SENJU_WINDOWS: &str = "gasho-senju.exe";
 
-/// Gasho.GPUI's program on this computer, once it is in.
-pub fn gpui_program() -> Option<PathBuf> {
-    let program = gpui_dir().ok()?.join(GPUI_PROGRAM);
-    program.is_file().then_some(program)
-}
-
-/// The version of Gasho.GPUI on this computer, once it is in: empty when no [`GPUI_VERSION`] says it.
+/// The version of Gasho.GPUI on this computer, once it is in: empty when nothing says it.
 pub fn gpui_version() -> Option<String> {
-    gpui_program()?;
-    let said = fs::read_to_string(gpui_dir().ok()?.join(GPUI_VERSION)).unwrap_or_default();
-    Some(said.trim().to_owned())
+    Gpui::here().ok()?.version()
 }
 
 /// This computer's name, as gasho-hub shows the device.
@@ -285,18 +305,18 @@ fn pair(agent: &ureq::Agent, server: &str, code: &str) -> Result<Registration, S
     })
 }
 
-/// Makes `program` the command `~/.local/bin/<name>`, in place of one there.
+/// Makes `program` the command `<bin>/<name>`, in place of one there, which stays when this fails.
 #[cfg(unix)]
-fn link_command(program: &Path, name: &str) -> Result<(), String> {
-    let bin = home()?.join(".local").join("bin");
-    fs::create_dir_all(&bin).map_err(|e| format!("{} を作れません: {e}", bin.display()))?;
+fn link_command(program: &Path, bin: &Path, name: &str) -> Result<(), String> {
+    fs::create_dir_all(bin).map_err(|e| format!("{} を作れません: {e}", bin.display()))?;
     let link = bin.join(name);
-    if let Err(e) = fs::remove_file(&link)
-        && e.kind() != io::ErrorKind::NotFound
-    {
-        return Err(format!("{} を置き換えられません: {e}", link.display()));
-    }
-    std::os::unix::fs::symlink(program, &link).map_err(|e| format!("{} を作れません: {e}", link.display()))
+    let new = bin.join(format!(".{name}.{}.new", std::process::id()));
+    let _ = fs::remove_file(&new);
+    std::os::unix::fs::symlink(program, &new).map_err(|e| format!("{} を作れません: {e}", link.display()))?;
+    fs::rename(&new, &link).map_err(|e| {
+        let _ = fs::remove_file(&new);
+        format!("{} を置き換えられません: {e}", link.display())
+    })
 }
 
 /// Gasho.GPUI's entry among the applications of a Linux desktop.
@@ -331,36 +351,340 @@ fn executable(_program: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Makes Gasho.GPUI's program one to run, the command `gasho-gpui` and, on Linux, an application of the desktop.
-#[cfg(unix)]
-fn settle(program: &Path) -> Result<(), String> {
-    executable(program)?;
-    link_command(program, "gasho-gpui")?;
-    #[cfg(target_os = "linux")]
-    desktop_entry(program)?;
-    Ok(())
+/// The text of `key` in the Info.plist of `app`, an XML one as Gasho.GPUI's is (its macos/scripts/bundle.sh).
+fn info(app: &Path, key: &str) -> Option<String> {
+    let text = fs::read_to_string(app.join("Contents").join("Info.plist")).ok()?;
+    let (_, after) = text.split_once(&format!("<key>{key}</key>"))?;
+    let (value, _) = after.trim_start().strip_prefix("<string>")?.split_once("</string>")?;
+    Some(value.trim().to_owned())
 }
 
-/// The Start menu has no entry for a program the user unpacks; Gasho.GPUI's own gasho-gpui.exe is the one to run.
-#[cfg(not(unix))]
-fn settle(_program: &Path) -> Result<(), String> {
-    Ok(())
+/// Gasho.GPUI's program in `app`.
+fn program_in(app: &Path) -> PathBuf {
+    app.join("Contents").join("MacOS").join(GPUI_PROGRAM)
+}
+
+/// The app that `program` is Gasho.GPUI's program in, if it is in one.
+fn app_of(program: &Path) -> Option<&Path> {
+    program.ancestors().nth(3).filter(|app| app.ends_with(GPUI_APP))
+}
+
+/// Whether `program` is a file to run.
+fn runs(program: &Path) -> bool {
+    #[cfg(unix)]
+    let to_run = |file: &fs::Metadata| std::os::unix::fs::PermissionsExt::mode(&file.permissions()) & 0o111 != 0;
+    #[cfg(not(unix))]
+    let to_run = |_: &fs::Metadata| true;
+    fs::metadata(program).is_ok_and(|file| file.is_file() && to_run(&file))
+}
+
+/// Unpacks the zip of an app into `dir`, an empty folder, as it was signed: on a Mac with ditto, which writes back what
+/// it put in the zip beside the files.
+fn unpack_app(bytes: &[u8], dir: &Path) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return zip::ZipArchive::new(Cursor::new(bytes))
+            .and_then(|mut archive| archive.extract(dir))
+            .map_err(|e| e.to_string());
+    }
+    let zip = dir.with_extension("zip");
+    fs::write(&zip, bytes).map_err(|e| e.to_string())?;
+    let output = ssh::command("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(&zip)
+        .arg(dir)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("ditto を起動できません: {e}"))?;
+    install::outcome(&output).map(|_| ())
+}
+
+/// A release of Gasho.GPUI, downloaded and checked.
+struct Release {
+    version: String,
+    archive: Archive,
+    bytes: Vec<u8>,
+    /// Whether the archive is the one of the app.
+    app: bool,
+}
+
+/// A new app, unpacked beside where it goes and found whole.
+struct Staged {
+    /// The folder it is unpacked in, which goes away with this.
+    folder: PathBuf,
+    new: PathBuf,
+    /// Where it goes.
+    app: PathBuf,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// Where Gasho.GPUI is on a computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gpui {
+    /// The computer's name in the archives ([`this_platform`]).
+    pub platform: &'static str,
+    /// The folder of the program, when it is not in an app.
+    pub dir: PathBuf,
+    /// The folders its app can go in: the first that can be written has it. Only a Mac has any.
+    pub applications: Vec<PathBuf>,
+    /// The folder of the user's commands, which has `gasho-gpui`. Windows has none.
+    pub bin: Option<PathBuf>,
+}
+
+impl Gpui {
+    /// Where it is on this computer.
+    pub fn here() -> Result<Self, String> {
+        let platform = this_platform().ok_or_else(|| "この機器向けの Gasho.GPUI はありません".to_owned())?;
+        Ok(Self {
+            platform,
+            dir: gpui_dir()?,
+            applications: if cfg!(target_os = "macos") {
+                vec![PathBuf::from("/Applications"), home()?.join("Applications")]
+            } else {
+                Vec::new()
+            },
+            bin: if cfg!(windows) {
+                None
+            } else {
+                Some(home()?.join(".local").join("bin"))
+            },
+        })
+    }
+
+    /// Which of the folders of applications has its app. The user's own comes first: it went there because the
+    /// computer's could not be written, and one there is not the installer's.
+    fn applied(&self) -> Option<usize> {
+        self.applications.iter().rposition(|folder| {
+            let app = folder.join(GPUI_APP);
+            program_in(&app).is_file() && info(&app, "CFBundleIdentifier").as_deref() == Some(GPUI_APP_ID)
+        })
+    }
+
+    /// Its program, once it is in. The one that is not in an app comes first: an app that goes in takes it away, so it
+    /// went in after the app.
+    pub fn program(&self) -> Option<PathBuf> {
+        let bare = self.dir.join(GPUI_PROGRAM);
+        if bare.is_file() {
+            return Some(bare);
+        }
+        Some(program_in(&self.applications[self.applied()?].join(GPUI_APP)))
+    }
+
+    /// Its version, once it is in: empty when nothing says it.
+    pub fn version(&self) -> Option<String> {
+        let program = self.program()?;
+        let said = match app_of(&program) {
+            Some(app) => info(app, "CFBundleShortVersionString"),
+            None => fs::read_to_string(self.dir.join(GPUI_VERSION)).ok(),
+        };
+        Some(said.unwrap_or_default().trim().to_owned())
+    }
+
+    /// The latest release at `releases`: its app where one can go, else, when it has none or the server does not serve
+    /// it yet, its program.
+    fn fetch(&self, releases: &str) -> Result<Release, String> {
+        let agent = agent();
+        let manifest = manifest(&agent, releases)?;
+        if !self.applications.is_empty()
+            && let Some(app) = manifest.platforms.get(&format!("{}-app", self.platform))
+        {
+            let url = format!("{releases}/{}/{}", manifest.version, app.file);
+            if let Some(bytes) = find(&agent, &url, app.size + 1)? {
+                check(&bytes, app)?;
+                return Ok(Release {
+                    archive: app.clone(),
+                    version: manifest.version,
+                    bytes,
+                    app: true,
+                });
+            }
+        }
+        let (archive, bytes) = archive(&agent, releases, &manifest, self.platform)?;
+        Ok(Release {
+            version: manifest.version,
+            archive,
+            bytes,
+            app: false,
+        })
+    }
+
+    /// Unpacks the app of `release` beside where it goes, and sees that it is whole and that no one else's app is
+    /// there. It goes where the one before is, else in the first of the folders that can be written.
+    fn stage(&self, release: &Release) -> Result<Staged, String> {
+        let mut folders: Vec<&PathBuf> = self.applications.iter().collect();
+        if let Some(at) = self.applied() {
+            folders[..=at].rotate_right(1);
+        }
+        let staged = folders
+            .iter()
+            .find_map(|applications| {
+                let folder = applications.join(format!(".{GPUI_APP}.{}.new", std::process::id()));
+                let _ = fs::remove_dir_all(&folder);
+                let unpacked = folder.join("unpacked");
+                fs::create_dir_all(&unpacked).ok()?;
+                Some(Staged {
+                    folder,
+                    new: unpacked.join(GPUI_APP),
+                    app: applications.join(GPUI_APP),
+                })
+            })
+            .ok_or_else(|| {
+                let folders: Vec<String> = folders.iter().map(|f| f.display().to_string()).collect();
+                format!("{} に書けません", folders.join(" にも "))
+            })?;
+        if staged.app.symlink_metadata().is_ok()
+            && info(&staged.app, "CFBundleIdentifier").as_deref() != Some(GPUI_APP_ID)
+        {
+            return Err(format!(
+                "{} は Gasho.GPUI ではないので、置き換えませんでした",
+                staged.app.display()
+            ));
+        }
+        let file = &release.archive.file;
+        unpack_app(&release.bytes, &staged.folder.join("unpacked"))
+            .map_err(|why| format!("{file} を {} に展開できません: {why}", staged.folder.display()))?;
+        if !runs(&program_in(&staged.new)) {
+            return Err(format!("{file} の {GPUI_APP} に、動かせる {GPUI_PROGRAM} がありません"));
+        }
+        if info(&staged.new, "CFBundleIdentifier").as_deref() != Some(GPUI_APP_ID) {
+            return Err(format!("{file} の {GPUI_APP} は Gasho.GPUI ではありません"));
+        }
+        Ok(staged)
+    }
+
+    /// Puts the app of `staged` in its place with its command, and then takes away the program that was not in an app.
+    /// When it cannot, what was there comes back.
+    fn put_app(&self, staged: Staged) -> Result<PathBuf, String> {
+        let app = staged.app.clone();
+        let program = program_in(&app);
+        let before = staged.folder.join("before.app");
+        let fail = |e: io::Error| format!("{} を置き換えられません: {e}", app.display());
+        let replaces = app.symlink_metadata().is_ok();
+        if replaces {
+            fs::rename(&app, &before).map_err(fail)?;
+        }
+        let put = fs::rename(&staged.new, &app)
+            .map_err(fail)
+            .and_then(|()| self.link(&program));
+        if let Err(why) = put {
+            let _ = fs::rename(&app, &staged.new);
+            if replaces && let Err(e) = fs::rename(&before, &app) {
+                // It is not taken away with the folder.
+                std::mem::forget(staged);
+                return Err(format!(
+                    "{why}。前のアプリは {} に残っています（戻せません: {e}）",
+                    before.display()
+                ));
+            }
+            return Err(why);
+        }
+        drop(staged);
+        match fs::remove_dir_all(&self.dir) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                Err(format!("前の Gasho.GPUI（{}）を消せません: {e}", self.dir.display()))
+            }
+            _ => Ok(program),
+        }
+    }
+
+    /// Puts the program of `release` in its folder, with its version.
+    fn put_program(&self, release: &Release) -> Result<PathBuf, String> {
+        let program = self.dir.join(GPUI_PROGRAM);
+        unpack(&release.bytes, &release.archive.file, &self.dir)?;
+        if !program.is_file() {
+            return Err(format!("{} に {GPUI_PROGRAM} がありません", release.archive.file));
+        }
+        executable(&program)?;
+        let said = self.dir.join(GPUI_VERSION);
+        fs::write(&said, format!("{}\n", release.version))
+            .map_err(|e| format!("{} を書けません: {e}", said.display()))?;
+        Ok(program)
+    }
+
+    /// Makes `program` the command `gasho-gpui`.
+    #[cfg(unix)]
+    fn link(&self, program: &Path) -> Result<(), String> {
+        match &self.bin {
+            Some(bin) => link_command(program, bin, "gasho-gpui"),
+            None => Ok(()),
+        }
+    }
+
+    /// Windows has no folder of the user's commands; Gasho.GPUI's own gasho-gpui.exe is the one to run.
+    #[cfg(not(unix))]
+    fn link(&self, _program: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Puts in the latest release at `releases`, with its command, and returns its program.
+    pub fn install(&self, releases: &str) -> Result<PathBuf, String> {
+        let release = self.fetch(releases)?;
+        if release.app {
+            return self.put_app(self.stage(&release)?);
+        }
+        let program = self.put_program(&release)?;
+        self.link(&program)?;
+        Ok(program)
+    }
+
+    /// Replaces it by the latest release at `releases`, unless it is replacing itself (it holds [`gpui_lock`]). With
+    /// `reopen`, a Gasho.GPUI that runs is closed first and opened again after, whether the new version went in or not.
+    /// Its registration (gpui.json) stays as it is, and so does its command, but on a Mac, where the program can move
+    /// into the app.
+    pub fn update(&self, releases: &str, reopen: bool) -> Result<Vec<String>, String> {
+        let release = self.fetch(releases)?;
+        let _held = lock(&gpui_lock(&self.dir))?;
+        // Before it is closed: an app that is not whole closes nothing.
+        let staged = if release.app { Some(self.stage(&release)?) } else { None };
+        let reopen = reopen && running(GPUI_PROGRAM);
+        if reopen {
+            stop(GPUI_PROGRAM)?;
+        }
+        let replaced = match staged {
+            Some(staged) => self.put_app(staged),
+            None => self.put_program(&release).and_then(|program| {
+                if !self.applications.is_empty() {
+                    self.link(&program)?;
+                }
+                Ok(program)
+            }),
+        };
+        let reopened = if reopen { self.open() } else { Ok(()) };
+        replaced?;
+        reopened?;
+        Ok(Vec::new())
+    }
+
+    /// Opens it: an app by LaunchServices, as Finder does.
+    fn open(&self) -> Result<(), String> {
+        let program = self.program().ok_or_else(|| "Gasho.GPUI がありません".to_owned())?;
+        let Some(app) = app_of(&program) else {
+            return start(&program, &[]);
+        };
+        let output = ssh::command("/usr/bin/open")
+            .arg("-a")
+            .arg(app)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("open を起動できません: {e}"))?;
+        install::outcome(&output)
+            .map(|_| ())
+            .map_err(|why| format!("{} を開けません: {why}", app.display()))
+    }
 }
 
 /// Gasho.GPUI on this computer, registered with gasho-hub on `hub`.
 pub fn gpui(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String> {
-    let platform = this_platform().ok_or_else(|| "この機器向けの Gasho.GPUI はありません".to_owned())?;
-    let agent = agent();
-    let (version, archive, bytes) = fetch(&agent, GPUI, platform)?;
-    let dir = gpui_dir()?;
-    unpack(&bytes, &archive.file, &dir)?;
-    let program = gpui_program().ok_or_else(|| format!("{} に gasho-gpui がありません", archive.file))?;
-    settle(&program)?;
-    let said = dir.join(GPUI_VERSION);
-    fs::write(&said, format!("{version}\n")).map_err(|e| format!("{} を書けません: {e}", said.display()))?;
+    let _program = Gpui::here()?.install(GPUI)?;
+    #[cfg(target_os = "linux")]
+    desktop_entry(&_program)?;
 
     let code = install::pair_code(ssh, &hub.name)?;
-    let registration = pair(&agent, &install::hub_url(hub), &code)?;
+    let registration = pair(&agent(), &install::hub_url(hub), &code)?;
     let path = state::gpui_path().map_err(|e| e.to_string())?;
     state::write_gpui(&path, &registration).map_err(|e| format!("{} を書けません: {e}", path.display()))?;
     Ok(Vec::new())
@@ -429,7 +753,7 @@ pub fn senju_windows(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String
 }
 
 /// The file Gasho.GPUI's updates hold a lock on while one replaces Gasho.GPUI in `dir`: the installer's
-/// ([`update_gpui`]), and Gasho.GPUI's own (4rtofl/Gasho.Epic#998). It is beside the folder, which an update replaces.
+/// ([`Gpui::update`]), and Gasho.GPUI's own (4rtofl/Gasho.Epic#998). It is beside the folder, which an update replaces.
 pub fn gpui_lock(dir: &Path) -> PathBuf {
     let mut name = dir.file_name().unwrap_or_default().to_owned();
     name.push(".lock");
@@ -529,30 +853,17 @@ fn start(program: &Path, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Gasho.GPUI in `dir`, replaced by the latest release at `releases`, unless Gasho.GPUI is replacing itself (it holds
-/// [`gpui_lock`]). With `reopen`, a Gasho.GPUI that runs is closed first and opened again after, whether the new
-/// version went in or not. Its registration (gpui.json) and its command stay as they are.
+/// Gasho.GPUI's program in the folder `dir`, replaced by the latest release at `releases` as [`Gpui::update`] does where
+/// it is not an app.
 pub fn update_gpui(releases: &str, dir: &Path, reopen: bool) -> Result<Vec<String>, String> {
     let platform = this_platform().ok_or_else(|| "この機器向けの Gasho.GPUI はありません".to_owned())?;
-    let (version, archive, bytes) = fetch(&agent(), releases, platform)?;
-    let _held = lock(&gpui_lock(dir))?;
-    let program = dir.join(GPUI_PROGRAM);
-    let reopen = reopen && running(GPUI_PROGRAM);
-    if reopen {
-        stop(GPUI_PROGRAM)?;
-    }
-    let replaced = unpack(&bytes, &archive.file, dir).and_then(|()| {
-        if !program.is_file() {
-            return Err(format!("{} に {GPUI_PROGRAM} がありません", archive.file));
-        }
-        executable(&program)?;
-        let said = dir.join(GPUI_VERSION);
-        fs::write(&said, format!("{version}\n")).map_err(|e| format!("{} を書けません: {e}", said.display()))
-    });
-    let reopened = if reopen { start(&program, &[]) } else { Ok(()) };
-    replaced?;
-    reopened?;
-    Ok(Vec::new())
+    let gpui = Gpui {
+        platform,
+        dir: dir.to_owned(),
+        applications: Vec::new(),
+        bin: None,
+    };
+    gpui.update(releases, reopen)
 }
 
 /// Senju on this computer, a Windows one, replaced by the latest release at `releases`: the one that runs is closed
@@ -585,6 +896,14 @@ mod tests {
         assert_eq!(check(b"abc", &archive), Ok(()));
         assert!(check(b"abd", &archive).is_err());
         assert!(check(b"abcd", &archive).is_err());
+    }
+
+    #[test]
+    fn a_program_in_the_app_is_opened_as_the_app() {
+        let app = Path::new("/Applications").join(GPUI_APP);
+        assert_eq!(app_of(&program_in(&app)), Some(app.as_path()));
+        let bare = Path::new("/Users/me/.local/share/gasho/gpui").join(GPUI_PROGRAM);
+        assert_eq!(app_of(&bare), None);
     }
 
     #[test]
