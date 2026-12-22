@@ -6,7 +6,8 @@
 // the new version ready (src/self_update.rs), from the archives of pack.ts:
 //
 //   1. a new version that opens its window (the archive again) takes the place of the one in, and removes it
-//   2. one that does not (a program that ends at once) gives the place back to the one before, which opens again
+//   2. one that does not (a program that ends at once and, on macOS, one that hangs) gives the place back to the one
+//      before, which opens again
 //
 // 「更新する」 itself, which fetches the release and starts this, needs a person to press it. release.yml's open job runs
 // this after open.ts, on a runner of each machine.
@@ -29,25 +30,37 @@ function fileOf(program: string): bigint {
   return fs.statSync(program, { bigint: true }).ino;
 }
 
-/** Puts a program that ends at once, without a window, in the place of `program`. */
-function breakProgram(program: string): void {
+/**
+ * What the new version does. One that hangs, which takes a minute, is only for macOS: there the installer looks for it with
+ * ps, and must not end itself. tests/self_update.rs has one that is ended as a child.
+ */
+type Does = "opens" | "ends" | "hangs";
+const WHAT: Record<Does, string> = {
+  opens: "a new version takes its place and opens",
+  ends: "a new version that ends without a window gives its place back",
+  hangs: "a new version that hangs without a window gives its place back",
+};
+
+/** Puts a program without a window in the place of `program`: one that ends at once, or hangs. */
+function breakProgram(program: string, does: Does): void {
   fs.rmSync(program);
   if (process.platform === "win32") fs.copyFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "where.exe"), program);
-  else fs.writeFileSync(program, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  else fs.writeFileSync(program, `#!/bin/sh\n${does === "hangs" ? "exec sleep 90" : "exit 1"}\n`, { mode: 0o755 });
 }
 
 /**
- * Has the installer in `into` replaced by the one of `archive`, `broken` or not, and gives what is wrong with how it
- * went: nothing when it went as it should.
+ * Has the installer in `into` replaced by the one of `archive`, which `does` so, and gives what is wrong with how it went:
+ * nothing when it went as it should.
  */
-async function replace(platform: string, archive: string, into: string, broken: boolean): Promise<string[]> {
+async function replace(platform: string, archive: string, into: string, does: Does): Promise<string[]> {
+  const broken = does !== "opens";
   const installed = path.join(into, platform.startsWith("darwin-") ? APP : programName(platform));
   const program = programIn(platform, into);
   const work = path.join(into, WORK);
   const staged = path.join(work, NEW);
   fs.mkdirSync(staged, { recursive: true });
   unpack(platform, archive, staged);
-  if (broken) breakProgram(programIn(platform, staged));
+  if (broken) breakProgram(programIn(platform, staged), does);
   const [before, after] = [fileOf(program), fileOf(programIn(platform, staged))];
 
   // The version opened at the end removes the folder of the update, and then quits.
@@ -80,9 +93,9 @@ if (import.meta.main) {
   let failed = false;
   try {
     unpack(platform, archive, into);
-    for (const broken of [false, true]) {
-      const what = broken ? "a new version that does not open gives its place back" : "a new version takes its place and opens";
-      const problems = await replace(platform, archive, into, broken);
+    for (const does of ["opens", "ends", ...(platform.startsWith("darwin-") ? ["hangs"] : [])] as Does[]) {
+      const what = WHAT[does];
+      const problems = await replace(platform, archive, into, does);
       failed ||= problems.length > 0;
       console.log(problems.length > 0 ? `✗ ${platform}: ${what}: ${problems.join("; ")}` : `✓ ${platform}: ${what}`);
     }

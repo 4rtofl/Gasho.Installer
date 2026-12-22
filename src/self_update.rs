@@ -259,12 +259,15 @@ fn open(installed: &Path, args: [&OsStr; 2], wait: bool) -> Result<Child, String
 /// Ends the new version at `installed` that `child` opened.
 fn stop(installed: &Path, child: &mut Child) {
     if is_app(installed) {
-        // The app is no child of `open`'s: ps names it by the path of its program.
+        // The app is no child of `open`'s: ps names it by the path its program was started at. This process was started
+        // there too, before the new version went in.
+        let this = std::process::id().to_string();
         let program = fs::canonicalize(program_in(installed)).ok();
         let listed = ssh::command("ps").args(["-axo", "pid=,comm="]).output();
         let listed = listed.map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
         for line in listed.unwrap_or_default().lines() {
             if let Some((pid, path)) = line.trim().split_once(' ')
+                && pid != this
                 && program.is_some()
                 && fs::canonicalize(path.trim()).ok() == program
             {
