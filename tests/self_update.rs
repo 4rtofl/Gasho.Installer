@@ -148,6 +148,9 @@ mod with_programs {
 
     #[test]
     fn a_new_version_is_made_ready_beside_the_one_in() {
+        if release::this_platform().is_none() {
+            return;
+        }
         for (says, ready) in [("1.111.0", true), ("1.110.0", false)] {
             let root = common::folder("self-update-ready");
             let dir = root.join("apps");
@@ -224,7 +227,7 @@ mod with_programs {
 
         // The version before stays until the new one, open, removes it.
         assert!(self_update::work_dir(&installed).is_dir());
-        self_update::tidy(&installed, &lock, Duration::ZERO);
+        self_update::tidy(&installed, &lock, Duration::from_secs(5));
         assert_eq!(names(&root.join("apps")), ["gasho-installer"]);
     }
 

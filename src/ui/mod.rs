@@ -60,7 +60,8 @@ struct Add {
 }
 
 impl Installer {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `not_updated`: why the installer's own update put this version back, when it did.
+    pub fn new(not_updated: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // egpui's root takes the keys while no component has the focus.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -105,7 +106,7 @@ impl Installer {
             ssh: Ssh::default(),
             saved,
             kept: (loaded.machines.clone(), loaded.hub.clone()),
-            notice,
+            notice: not_updated.or(notice),
             listing: true,
             add: Add {
                 open: false,
@@ -268,6 +269,10 @@ impl Installer {
                 }
                 // A machine read with gasho-hub on it is the one to keep, when none was kept.
                 this.keep();
+                // The installer's new version goes in once this one ends, and opens.
+                if this.dashboard.replaced() {
+                    cx.quit();
+                }
                 cx.notify();
             })
             .ok();
@@ -307,6 +312,12 @@ impl Installer {
     /// 「更新を調べる」.
     fn check_updates(&mut self, cx: &mut Context<Self>) {
         let job = self.dashboard.check();
+        self.run_some(job, cx);
+    }
+
+    /// 「更新する」 of the installer itself.
+    fn update_installer(&mut self, cx: &mut Context<Self>) {
+        let job = self.dashboard.update_installer();
         self.run_some(job, cx);
     }
 

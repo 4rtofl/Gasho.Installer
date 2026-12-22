@@ -15,7 +15,7 @@
 //!   (a Windows one on this computer: [`release::update_senju_windows`])
 //! - Gasho.GPUI, on this computer: [`release::update_gpui`]
 //!
-//! The installer does not replace itself: the dashboard says its new version.
+//! The installer replaces itself ([`crate::self_update`]), or opens its release's page where it cannot ([`Way`]).
 
 use std::fmt::Write as _;
 
@@ -23,8 +23,8 @@ use serde::Deserialize;
 
 use crate::dashboard::Column;
 use crate::install::{self, quote};
-use crate::release;
 use crate::ssh::Ssh;
+use crate::{release, self_update};
 
 /// The installer's releases on GitHub, newest first. A pre-release is one of Beta's: the installer is on Beta alone.
 pub const INSTALLER_RELEASES: &str = "https://api.github.com/repos/4rtofl/Gasho.Installer/releases?per_page=100";
@@ -73,13 +73,32 @@ impl Program {
     }
 }
 
+/// How the installer's new release goes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// 「更新する」: the installer replaces itself.
+    Replace,
+    /// 「開く」, the release's page, until the app is moved: macOS runs an app opened where it was downloaded from a
+    /// place that cannot be written.
+    Move,
+    /// 「開く」, the release's page.
+    Page,
+}
+
+/// A release of the installer newer than this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewInstaller {
+    pub version: String,
+    pub way: Way,
+}
+
 /// What 「更新を調べる」 read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Latest {
     /// The version of each program's latest release, in the order of [`Program::ALL`], or why it could not be read.
     pub programs: [Result<String, String>; 5],
     /// The installer's release newer than this one, if any, or why its releases could not be read.
-    pub installer: Result<Option<String>, String>,
+    pub installer: Result<Option<NewInstaller>, String>,
 }
 
 impl Latest {
@@ -162,7 +181,12 @@ pub fn check(releases: &str, installer: &str, current: &str) -> Latest {
             let agent = agent.clone();
             s.spawn(move || latest_version(&agent, releases, program))
         });
-        let installer = installer_latest(&agent, installer, current);
+        let installer = installer_latest(&agent, installer, current).map(|newer| {
+            newer.map(|version| NewInstaller {
+                version,
+                way: std::env::current_exe().map_or(Way::Page, |program| self_update::way(&program)),
+            })
+        });
         Latest {
             programs: programs.map(|read| read.join().unwrap_or_else(|_| Err("読む途中で止まりました".to_owned()))),
             installer,
