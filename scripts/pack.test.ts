@@ -161,6 +161,27 @@ test("pack refuses a program built from another source, and a release without ev
   assert.deepEqual(Object.keys(pack(some).platforms), ["linux-x64"]);
 });
 
+test("a draft's trial leaves out darwin-arm64 alone: pack and check-release still want the others", () => {
+  const before = { required: process.env.GASHO_NATIVE_REQUIRED, without: process.env.GASHO_INSTALLER_WITHOUT };
+  const set = (name: string, value: string | undefined) => (value === undefined ? delete process.env[name] : (process.env[name] = value));
+  const draft = source(["linux-x64", "windows-x64"]);
+  const some = source(["linux-x64"]);
+  try {
+    process.env.GASHO_NATIVE_REQUIRED = "1";
+    process.env.GASHO_INSTALLER_WITHOUT = "darwin-arm64";
+    assert.deepEqual(Object.keys(pack(draft).platforms), ["linux-x64", "windows-x64"]);
+    assert.deepEqual(check(outDir(draft), draft, false), []);
+    assert.throws(() => pack(some), /no gasho-installer built for windows-x64 in/);
+    // Empty, as release.yml sets it for a release and for the trial of a pull request that is not a draft.
+    process.env.GASHO_INSTALLER_WITHOUT = "";
+    assert.deepEqual(check(outDir(draft), draft, false), ["no archive for darwin-arm64"]);
+    assert.throws(() => pack(draft), /no gasho-installer built for darwin-arm64 in/);
+  } finally {
+    set("GASHO_NATIVE_REQUIRED", before.required);
+    set("GASHO_INSTALLER_WITHOUT", before.without);
+  }
+});
+
 test("the app of a release has the ticket of its notarization; a trial's may not", () => {
   const unstapled = appEntries("1.8.0", false);
   assert.deepEqual(appProblems(unstapled, "1.8.0", false), []);
