@@ -161,10 +161,10 @@ pub enum Ended {
     Checked(Latest),
 }
 
-/// The programs of `column` that are in, with their versions: gasho-web goes with gasho-hub, which puts it in.
+/// The programs of `column` that are in, with their versions.
 fn programs(column: Column, status: &Status) -> Vec<(Program, &str)> {
     let of = match column {
-        Column::Hub => vec![(Program::Hub, &status.hub), (Program::Web, &status.web)],
+        Column::Hub => vec![(Program::Hub, &status.hub)],
         Column::Daemon => vec![(Program::Daemon, &status.daemon)],
         Column::Desktop => vec![(Program::Gpui, &status.gpui)],
         Column::Senju => vec![(Program::Senju, &status.senju)],
@@ -199,8 +199,8 @@ fn against(column: Column, status: &Status, latest: &Latest) -> Option<Cell> {
     Some(Cell::Old(version))
 }
 
-/// The order of 「n つを更新する」: gasho-hub (and gasho-web) first, as a new gasho-web may need a new gasho-hub, then
-/// gasho-daemon and Senju, and Gasho.GPUI, which is opened again, last.
+/// The order of 「n つを更新する」: gasho-hub first, then gasho-daemon and Senju, and Gasho.GPUI, which is opened
+/// again, last.
 const UPDATE_ORDER: [Column; 4] = [Column::Hub, Column::Daemon, Column::Senju, Column::Desktop];
 
 /// A cell older than its programs' latest releases.

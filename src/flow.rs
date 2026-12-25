@@ -230,7 +230,7 @@ pub enum Job {
         row: RowId,
         target: Target,
     },
-    /// gasho-hub and gasho-web.
+    /// gasho-hub.
     Hub {
         row: RowId,
         target: Target,

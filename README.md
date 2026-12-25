@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # Gasho.Installer
 
-[Gasho](https://github.com/4rtofl/Gasho.Epic) の GUI のインストーラーです。Windows・macOS・Linux で動くネイティブアプリで、インストーラーを動かした機械に Gasho のアプリ（Gasho.GPUI）を、その機械かサーバーに gasho-hub・gasho-web・gasho-daemon を入れます。
+[Gasho](https://github.com/4rtofl/Gasho.Epic) の GUI のインストーラーです。Windows・macOS・Linux で動くネイティブアプリで、インストーラーを動かした機械に Gasho のアプリ（Gasho.GPUI）を、その機械かサーバーに gasho-hub・gasho-daemon を入れます。
 
 初めて開くと、次の 0〜4 の順に Gasho を入れます（[4rtofl/Gasho.Epic#1118](https://github.com/4rtofl/Gasho.Epic/issues/1118)）。4 で「完了」を押すと、ダッシュボードを開きます。そのあとは、開くとダッシュボードが出ます（[4rtofl/Gasho.Epic#1119](https://github.com/4rtofl/Gasho.Epic/issues/1119)）。
 
@@ -14,7 +14,7 @@ SPDX-License-Identifier: MPL-2.0
 |---|---|---|
 | 0 タイトル | — | — |
 | 1 Daemon | gasho-daemon | このコンピューターか、選んだサーバー（何台でも） |
-| 2 Hub | gasho-hub と gasho-web | このコンピューターか、選んだサーバーの 1 台 |
+| 2 Hub | gasho-hub | このコンピューターか、選んだサーバーの 1 台 |
 | 3 Desktop | Gasho.GPUI | このコンピューター |
 | 4 Senju（Beta） | gasho-senju | 選んだ機器（入れずに完了してもよい） |
 
@@ -38,7 +38,7 @@ SPDX-License-Identifier: MPL-2.0
 マシンを行、Hub・Daemon・Desktop アプリ・Senju・Claude Code を列にした表です。セルは、入っている版・「インストール」・入れられない（—）・新しい版（→ <版>）のどれかです。上の帯に、インストーラーの版とチャネル（Beta）と「更新を調べる」を出します。
 
 - 行は、このコンピューターと、初回で「接続する」が通ったマシンと、「マシンを足す」で足したマシンです。足したマシンと Hub のマシンは `installer.json` の `machines`・`hub` に書きます。Hub がこのコンピューターにあるときは `hub` に書かず、このコンピューターを読んで gasho-hub があれば、それを Hub にします（`hub` が無いときは、このコンピューター、ほかのマシンの順に、gasho-hub のある最初の行）
-- 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-web`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、macOS の `.app` は `Info.plist` の `CFBundleShortVersionString` を、ほかはインストーラーが入れたときに置き場に書いた `version` を読みます
+- 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、macOS の `.app` は `Info.plist` の `CFBundleShortVersionString` を、ほかはインストーラーが入れたときに置き場に書いた `version` を読みます
 - 「インストール」は、初回と同じ install.sh を流します。Daemon を入れたマシンは、Hub のマシンで `gasho-hub pair` を流して出た登録コードで、Gasho サーバーに登録します。Claude Code は `https://claude.ai/install.sh` を bash で流します
 - Claude Code の列は、Daemon のあるマシンにだけ出します。入っていて誰もログインしていない（`~/.claude.json` に `oauthAccount` が無い。Linux では `~/.claude/.credentials.json` も見る）と「ログインする」を出し、押すとこのコンピューターの端末（macOS は Terminal、Linux は最初に見つかった端末、Windows は cmd）で、`ssh -t <行き先> claude` を開きます。インストーラーのウィンドウが前に戻ると、その行を読み直します
 - 「—」にするのは、Hub のないマシンの Hub、Windows のマシンの Hub と Daemon、画面の無いマシンと Windows のマシンの Senju、このコンピューターのほかの Desktop アプリ、Daemon の無いマシンの Claude Code です
@@ -46,11 +46,11 @@ SPDX-License-Identifier: MPL-2.0
 
 ### 更新
 
-「更新を調べる」は、`https://gasho.4rtofl.org/<hub・daemon・web・gpui・senju>/latest.json` の版を読み、入っている版より新しいセルに「→ <版>」を出します（[4rtofl/Gasho.Epic#1120](https://github.com/4rtofl/Gasho.Epic/issues/1120)）。表の上の「n つを更新する」で、古いセルを 1 つずつ、Gasho の画面から更新するときと同じ仕組みで更新します。
+「更新を調べる」は、`https://gasho.4rtofl.org/<hub・daemon・gpui・senju>/latest.json` の版を読み、入っている版より新しいセルに「→ <版>」を出します（[4rtofl/Gasho.Epic#1120](https://github.com/4rtofl/Gasho.Epic/issues/1120)）。表の上の「n つを更新する」で、古いセルを 1 つずつ、Gasho の画面から更新するときと同じ仕組みで更新します。
 
 | セル | 流すもの |
 |---|---|
-| Hub | `gasho-hub service use <版>` のあと `gasho-web service use <版>`。gasho-web は gasho-hub の install.sh が入れるので、Hub のセルに含める（どちらかが古ければ古いセルにする） |
+| Hub | `gasho-hub service use <版>`。前から残っている gasho-web には触らない |
 | Daemon | `gasho-daemon update <版>`（動いている gasho-daemon が自分を更新し、試しの期間が終わるまで待つ） |
 | Senju | Senju の install.sh を登録コードなしで流す（登録はそのまま）。このコンピューターが Windows なら、動いている gasho-senju を閉じてアーカイブを展開し、`run` で起動し直す |
 | Desktop アプリ | アーカイブを展開して置き換える。動いていたら、閉じてから置き換え、開き直す。macOS では、`.app` を同じフォルダの中に展開し、揃っているのを確かめてから入れ替える（失敗したら前のものに戻す）。`.app` でない実行ファイルが入っていれば、`.app` に入れ替える |

@@ -14,7 +14,7 @@
         "tests::dashboard::an_update_that_fails_says_so_on_its_cell_and_the_others_go_on": {
           "file": "tests/dashboard.rs",
           "signature_hash": "c7e82e2e058f6a1c0366aa840ec78406df2e71175fc0e996cf863bd9010f9762",
-          "body_hash": "df02f09a36f718af3c62d9db9030bfb35ab0e2521e2101a896d3b5895573506f"
+          "body_hash": "33c474e85d331e1a10a1b17cd81fa6a9ec353a78f59c16b7d8ee72f92c81c37c"
         },
         "tests::flow::a_failure_on_one_machine_shows_on_its_row_and_the_others_go_on": {
           "file": "tests/flow.rs",
