@@ -19,7 +19,7 @@ use crate::flow::{Job, Target};
 use crate::hosts::Destination;
 use crate::ssh::{self, Ssh};
 use crate::system::{self, System};
-use crate::{release, status, update};
+use crate::{release, self_update, status, update};
 
 /// Where Gasho's releases are.
 pub const RELEASES: &str = "https://gasho.4rtofl.org";
@@ -243,5 +243,6 @@ pub fn run_dashboard(ssh: &Ssh, job: &dashboard::Job) -> dashboard::Ended {
             to,
             ..
         } => Ended::Finished(update::run(ssh, RELEASES, *column, name(destination), to)),
+        Job::UpdateInstaller { version } => Ended::Finished(self_update::update(version).map(|()| Vec::new())),
     }
 }

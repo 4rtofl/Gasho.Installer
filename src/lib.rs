@@ -13,6 +13,7 @@
 //!   running it
 //! - [`release`]: Gasho.GPUI's and Gasho.Senju's archives, fetched, checked and unpacked on this computer
 //! - [`update`]: the latest releases, and the update of what is older on each machine
+//! - [`self_update`]: the installer's own update, which replaces it and opens it again
 //! - [`state`]: what the installer keeps between runs, and gpui.json, which it writes for Gasho.GPUI
 //! - [`terminal`]: a terminal on this computer, to log in to Claude Code on a machine
 //! - [`title`]: the title's animation, frame by frame
@@ -22,6 +23,7 @@ pub mod flow;
 pub mod hosts;
 pub mod install;
 pub mod release;
+pub mod self_update;
 pub mod ssh;
 pub mod state;
 pub mod status;

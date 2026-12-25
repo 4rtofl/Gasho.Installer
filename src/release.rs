@@ -15,6 +15,9 @@
 //! - Senju on Windows goes in `%LOCALAPPDATA%\Programs\gasho-senju\`, registers itself, and starts at each logon
 //!   (Senju's install.sh does all this on the others: [`crate::install::senju`]).
 //!
+//! The installer's own releases have the same manifest and archives, on GitHub: [`crate::self_update`] takes them with
+//! [`manifest`] and [`archive`].
+//!
 //! Each is updated in its folder from the dashboard ([`Gpui::update`], [`update_senju_windows`]): the one that runs is
 //! closed first and opened again after, and its registration stays.
 
@@ -22,7 +25,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
@@ -63,12 +66,13 @@ pub fn this_platform() -> Option<&'static str> {
 }
 
 /// Hands every status back, so that gasho-hub's `{"error"}` can be read; a large archive is not cut off by a limit on
-/// the whole request.
+/// the whole request, but fails once the connection says nothing for a minute.
 pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
         .build()
         .into()
 }
@@ -99,9 +103,9 @@ pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>,
     find(agent, url, limit)?.ok_or_else(|| format!("{url} が 404 を返しました"))
 }
 
-fn manifest(agent: &ureq::Agent, releases: &str) -> Result<Manifest, String> {
-    let url = format!("{releases}/latest.json");
-    let bytes = get(agent, &url, 1 << 20)?;
+/// The manifest at `url`.
+pub(crate) fn manifest(agent: &ureq::Agent, url: &str) -> Result<Manifest, String> {
+    let bytes = get(agent, url, 1 << 20)?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{url} が読めません: {e}"))
 }
 
@@ -128,32 +132,28 @@ pub fn check(bytes: &[u8], archive: &Archive) -> Result<(), String> {
     Ok(())
 }
 
-/// The archive of `platform` that `manifest`, of the latest release at `releases`, names, checked.
-fn archive(
+/// The archive of `platform` that `manifest` names, from the release's folder at `folder`, checked.
+pub(crate) fn archive(
     agent: &ureq::Agent,
-    releases: &str,
     manifest: &Manifest,
     platform: &str,
+    folder: &str,
 ) -> Result<(Archive, Vec<u8>), String> {
-    let archive = manifest.platforms.get(platform).cloned().ok_or_else(|| {
-        format!(
-            "{releases} の {} に {platform} 向けのものがありません",
-            manifest.version
-        )
-    })?;
-    let bytes = get(
-        agent,
-        &format!("{releases}/{}/{}", manifest.version, archive.file),
-        archive.size + 1,
-    )?;
+    let archive = manifest
+        .platforms
+        .get(platform)
+        .cloned()
+        .ok_or_else(|| format!("{folder} に {platform} 向けのものがありません"))?;
+    let bytes = get(agent, &format!("{folder}/{}", archive.file), archive.size + 1)?;
     check(&bytes, &archive)?;
     Ok((archive, bytes))
 }
 
 /// The version and the archive of `platform` of the latest release at `releases`, checked.
 fn fetch(agent: &ureq::Agent, releases: &str, platform: &str) -> Result<(String, Archive, Vec<u8>), String> {
-    let manifest = manifest(agent, releases)?;
-    let (archive, bytes) = archive(agent, releases, &manifest, platform)?;
+    let manifest = manifest(agent, &format!("{releases}/latest.json"))?;
+    let folder = format!("{releases}/{}", manifest.version);
+    let (archive, bytes) = archive(agent, &manifest, platform, &folder)?;
     Ok((manifest.version, archive, bytes))
 }
 
@@ -339,7 +339,7 @@ fn desktop_entry(program: &Path) -> Result<(), String> {
 
 /// Makes `program` one to run.
 #[cfg(unix)]
-fn executable(program: &Path) -> Result<(), String> {
+pub(crate) fn executable(program: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(program, fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("{} を動かせるようにできません: {e}", program.display()))
@@ -347,7 +347,7 @@ fn executable(program: &Path) -> Result<(), String> {
 
 /// Windows runs a program by its name.
 #[cfg(not(unix))]
-fn executable(_program: &Path) -> Result<(), String> {
+pub(crate) fn executable(_program: &Path) -> Result<(), String> {
     Ok(())
 }
 
@@ -488,11 +488,12 @@ impl Gpui {
     /// it yet, its program.
     fn fetch(&self, releases: &str) -> Result<Release, String> {
         let agent = agent();
-        let manifest = manifest(&agent, releases)?;
+        let manifest = manifest(&agent, &format!("{releases}/latest.json"))?;
+        let folder = format!("{releases}/{}", manifest.version);
         if !self.applications.is_empty()
             && let Some(app) = manifest.platforms.get(&format!("{}-app", self.platform))
         {
-            let url = format!("{releases}/{}/{}", manifest.version, app.file);
+            let url = format!("{folder}/{}", app.file);
             if let Some(bytes) = find(&agent, &url, app.size + 1)? {
                 check(&bytes, app)?;
                 return Ok(Release {
@@ -503,7 +504,7 @@ impl Gpui {
                 });
             }
         }
-        let (archive, bytes) = archive(&agent, releases, &manifest, self.platform)?;
+        let (archive, bytes) = archive(&agent, &manifest, self.platform, &folder)?;
         Ok(Release {
             version: manifest.version,
             archive,
@@ -637,7 +638,7 @@ impl Gpui {
     /// into the app.
     pub fn update(&self, releases: &str, reopen: bool) -> Result<Vec<String>, String> {
         let release = self.fetch(releases)?;
-        let _held = lock(&gpui_lock(&self.dir))?;
+        let _held = hold(&gpui_lock(&self.dir), Duration::ZERO)?.ok_or_else(|| GPUI_UPDATING.to_owned())?;
         // Before it is closed: an app that is not whole closes nothing.
         let staged = if release.app { Some(self.stage(&release)?) } else { None };
         let reopen = reopen && running(GPUI_PROGRAM);
@@ -762,8 +763,8 @@ pub fn gpui_lock(dir: &Path) -> PathBuf {
 /// Why Gasho.GPUI is not replaced: it holds [`gpui_lock`].
 pub const GPUI_UPDATING: &str = "Desktop アプリが自分で更新しているので、置き換えませんでした";
 
-/// Holds the lock on `path`, as long as the file it returns is open; none when another holds it.
-fn lock(path: &Path) -> Result<fs::File, String> {
+/// Holds the lock on `path`, as long as the file it returns is open; `None` when another still holds it after `wait`.
+pub(crate) fn hold(path: &Path, wait: Duration) -> Result<Option<fs::File>, String> {
     let fail = |e: &dyn std::fmt::Display| format!("{} をロックできません: {e}", path.display());
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| fail(&e))?;
@@ -774,10 +775,14 @@ fn lock(path: &Path) -> Result<fs::File, String> {
         .write(true)
         .open(path)
         .map_err(|e| fail(&e))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(fs::TryLockError::WouldBlock) => Err(GPUI_UPDATING.to_owned()),
-        Err(fs::TryLockError::Error(e)) => Err(fail(&e)),
+    let asked = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if asked.elapsed() < wait => thread::sleep(Duration::from_millis(200)),
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(e)) => return Err(fail(&e)),
+        }
     }
 }
 
@@ -836,17 +841,19 @@ fn stop(name: &str) -> Result<(), String> {
     Err(format!("{name} を閉じられませんでした"))
 }
 
-/// Starts `program` with `args` on its own, to go on after the installer ends.
-fn start(program: &Path, args: &[&str]) -> Result<(), String> {
+/// A command for `program` on its own, to go on after the installer ends.
+pub(crate) fn detached(program: &Path) -> Command {
     let mut command = ssh::command(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
+}
+
+/// Starts `program` with `args` on its own.
+fn start(program: &Path, args: &[&str]) -> Result<(), String> {
+    detached(program)
+        .args(args)
         .spawn()
         .map_err(|e| format!("{} を起動できません: {e}", program.display()))?;
     Ok(())

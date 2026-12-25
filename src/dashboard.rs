@@ -10,7 +10,8 @@
 //!
 //! 「更新を調べる」 ([`Job::Check`], [`crate::update`]) reads the latest releases: a cell older than its program's says
 //! the new version (「→ <版>」), and 「n つを更新する」 updates them one at a time ([`Job::Update`]), as [`Band`] says
-//! above the table.
+//! above the table. The installer's own new release is in the band at the top, with 「更新する」
+//! ([`Job::UpdateInstaller`]): the installer ends once that is ready, so it goes only while no work does.
 
 use std::collections::VecDeque;
 
@@ -18,7 +19,7 @@ use crate::flow::{self, Line, RowId, Tone, Work};
 use crate::hosts::{AddError, Destination};
 use crate::status::Status;
 use crate::system::{Os, System};
-use crate::update::{self, Latest, Program};
+use crate::update::{self, Latest, NewInstaller, Program, Way};
 
 /// Why a program that registers with gasho-hub cannot go in: no machine of the table has gasho-hub.
 pub const NO_HUB: &str = "Hub のあるマシンが表にありません。先に「マシンを足す」で足してください";
@@ -150,6 +151,8 @@ pub enum Job {
         destination: Option<Destination>,
         to: Vec<(Program, String)>,
     },
+    /// 「更新する」 of the installer: makes its release `version` ready to go in once it ends.
+    UpdateInstaller { version: String },
 }
 
 /// How a job ended.
@@ -410,6 +413,8 @@ pub struct Dashboard {
     checking: bool,
     /// The last 「n つを更新する」, kept to say how it ended.
     updating: Option<Updating>,
+    /// The installer's own update.
+    installer: Work,
     /// 「閉じる」 was pressed on what is above the table.
     band_closed: bool,
 }
@@ -426,6 +431,7 @@ impl Dashboard {
             latest: None,
             checking: false,
             updating: None,
+            installer: Work::Idle,
             band_closed: false,
         }
     }
@@ -548,7 +554,7 @@ impl Dashboard {
     /// 「インストール」 of `column` on `row`: the job to run, if the cell has that button.
     pub fn press(&mut self, row: RowId, column: Column) -> Option<Job> {
         let hub = self.hub().cloned();
-        if self.cell_of(row, column)? != Cell::Install {
+        if self.replacing() || self.cell_of(row, column)? != Cell::Install {
             return None;
         }
         let m = self.machine_mut(row)?;
@@ -578,7 +584,7 @@ impl Dashboard {
 
     /// 「更新を調べる」, unless it goes on, or an update does.
     pub fn check(&mut self) -> Option<Job> {
-        if self.checking || self.updating() {
+        if self.checking || self.updating() || self.replacing() {
             return None;
         }
         self.checking = true;
@@ -596,8 +602,47 @@ impl Dashboard {
     }
 
     /// The installer's new release, if 「更新を調べる」 found one.
-    pub fn installer_update(&self) -> Option<&str> {
-        self.latest.as_ref()?.installer.as_ref().ok()?.as_deref()
+    pub fn installer_update(&self) -> Option<&NewInstaller> {
+        self.latest.as_ref()?.installer.as_ref().ok()?.as_ref()
+    }
+
+    /// Whether work goes on, on any machine, that would stop if the installer ended.
+    pub fn working(&self) -> bool {
+        let mut machines = std::iter::once(&self.this).chain(&self.machines);
+        self.updating()
+            || machines.any(|m| {
+                let mut works = m.work.iter().chain(&m.update);
+                m.register == Work::Running || works.any(|work| *work == Work::Running)
+            })
+    }
+
+    /// 「更新する」 of the installer, where it can replace itself and nothing else goes on.
+    pub fn update_installer(&mut self) -> Option<Job> {
+        if self.checking || self.working() || self.replacing() {
+            return None;
+        }
+        let new = self.installer_update().filter(|new| new.way == Way::Replace)?;
+        let version = new.version.clone();
+        self.installer = Work::Running;
+        Some(Job::UpdateInstaller { version })
+    }
+
+    /// Whether the installer's own update goes on, or is ready: no other work starts.
+    pub fn replacing(&self) -> bool {
+        self.installer == Work::Running || self.replaced()
+    }
+
+    /// Whether the installer's new version is ready, and goes in once the installer ends.
+    pub fn replaced(&self) -> bool {
+        self.installer.is_done()
+    }
+
+    /// Why the installer's own update failed, until it is tried again.
+    pub fn installer_failure(&self) -> Option<String> {
+        match &self.installer {
+            Work::Failed(why) => Some(format!("インストーラーを更新できませんでした: {why}")),
+            _ => None,
+        }
     }
 
     /// The cells older than their programs' latest releases, in [`UPDATE_ORDER`].
@@ -625,7 +670,7 @@ impl Dashboard {
 
     /// 「n つを更新する」: the first update, the others to start one at a time as each ends.
     pub fn update_all(&mut self) -> Option<Job> {
-        if self.checking || self.updating() {
+        if self.checking || self.updating() || self.replacing() {
             return None;
         }
         let olds = self.old_cells();
@@ -754,6 +799,7 @@ impl Dashboard {
                 self.checking = false;
                 self.latest = Some(latest);
                 self.updating = None;
+                self.installer = Work::Idle;
                 self.band_closed = false;
                 // A failure of an update before is not said once the latest releases are read again.
                 for m in std::iter::once(&mut self.this).chain(&mut self.machines) {
@@ -776,6 +822,13 @@ impl Dashboard {
                 let mut next: Vec<Job> = self.read(*row).into_iter().collect();
                 next.extend(self.next_update());
                 return next;
+            }
+            (Job::UpdateInstaller { .. }, Ended::Finished(result)) => {
+                self.installer = match result {
+                    Ok(notes) => Work::Done(notes),
+                    Err(why) => Work::Failed(why),
+                };
+                return Vec::new();
             }
             (Job::Install { row, column, .. }, Ended::Finished(result)) => {
                 let Some(m) = self.machine_mut(*row) else {
