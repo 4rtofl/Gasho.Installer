@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The work on a machine, as scripts for sh that ssh runs there (or this computer's sh, for this computer):
-//! gasho-daemon (`/daemon/install.sh`), gasho-hub with gasho-web (`/hub/install.sh`), the registration of a
+//! gasho-daemon (`/daemon/install.sh`), gasho-hub (`/hub/install.sh`), the registration of a
 //! gasho-daemon with a code of `gasho-hub pair`, Senju (`/senju/install.sh`), and Claude Code (its install.sh, run with
 //! bash as its page says). An install.sh is fetched to a file before it runs: `curl … | sh` would run an empty script,
 //! and succeed, when the fetch fails.
@@ -119,10 +119,25 @@ pub fn daemon(ssh: &Ssh, destination: Option<&str>) -> Result<Vec<String>, Strin
     outcome(&run_on(ssh, destination, &script)?)
 }
 
-/// gasho-hub on `destination`, and gasho-web, which its install.sh puts in after it.
+/// gasho-hub on `destination`. The installer does not look at gasho-web, which an older install.sh puts in after it.
 pub fn hub(ssh: &Ssh, destination: &str) -> Result<Vec<String>, String> {
     let script = fetch_and_run(&format!("{RELEASES}/hub/install.sh"), "", true);
-    outcome(&ssh.run(destination, &script)?)
+    let mut output = ssh.run(destination, &script)?;
+    if only_gasho_web_failed(&output) {
+        // The script ended before it saw to lingering.
+        output = ssh.run(destination, &format!("{{\n{LINGER}}}\n"))?;
+    }
+    outcome(&output)
+}
+
+/// Whether an install.sh of gasho-hub from before 4rtofl/Gasho.Hub#411 put gasho-hub in and failed only on gasho-web,
+/// which it puts in after: it says so, and ends with 1.
+fn only_gasho_web_failed(output: &Output) -> bool {
+    !output.status.success()
+        && String::from_utf8_lossy(&output.stderr).lines().any(|line| {
+            line.starts_with("gasho-hub install.sh: gasho-hub ")
+                && line.contains(" は入りましたが、画面はまだ入っていません")
+        })
 }
 
 /// The code in what `gasho-hub pair` prints: `registration code: ABCD-EF23`.

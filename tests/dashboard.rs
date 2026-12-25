@@ -62,7 +62,6 @@ fn bare(system: System) -> Status {
     Status {
         system,
         hub: None,
-        web: None,
         daemon: None,
         gpui: None,
         senju: None,
@@ -114,7 +113,6 @@ fn after_the_first_run() -> Dashboard {
         RowId::Machine(0),
         Status {
             hub: Some("1.110.3".into()),
-            web: Some("1.110.3".into()),
             daemon: Some("1.110.2".into()),
             claude: claude(true),
             ..bare(linux(false))
@@ -394,12 +392,15 @@ fn a_check_marks_the_old_cells_with_the_new_version_and_offers_to_update_them() 
     );
 }
 
+/// 4rtofl/Gasho.Epic#1020: the Hub cell goes by gasho-hub's version alone, and nothing updates a gasho-web.
 #[test]
-fn a_hub_is_old_when_its_gasho_web_is() {
+fn a_hub_is_old_by_gasho_hub_alone_and_its_update_is_gasho_hubs_alone() {
+    assert!(Program::ALL.iter().all(|program| program.command() != "gasho-web"));
+
     let mut dashboard = after_the_first_run();
-    let mut web_only = latest("1.110.0");
-    web_only.programs[Program::Web as usize] = Ok("1.111.1".into());
-    checked(&mut dashboard, web_only);
+    let mut hub_only = latest("1.110.0");
+    hub_only.programs[Program::Hub as usize] = Ok("1.111.1".into());
+    checked(&mut dashboard, hub_only);
     assert_eq!(
         cells(&dashboard, RowId::Machine(0))[Column::Hub.index()],
         old("1.111.1")
@@ -407,7 +408,7 @@ fn a_hub_is_old_when_its_gasho_web_is() {
 
     let update = dashboard.update_all().expect("「1 つを更新する」");
     assert!(
-        matches!(&update, Job::Update { column: Column::Hub, to, .. } if to == &[(Program::Web, "1.111.1".to_owned())]),
+        matches!(&update, Job::Update { column: Column::Hub, to, .. } if to == &[(Program::Hub, "1.111.1".to_owned())]),
         "{update:?}"
     );
 }
@@ -420,7 +421,7 @@ fn the_updates_go_one_at_a_time_and_the_table_says_the_new_versions() {
     let mut job = dashboard.update_all().expect("「5 つを更新する」");
     assert!(
         matches!(&job, Job::Update { row: RowId::Machine(0), column: Column::Hub, to, .. }
-            if to == &[(Program::Hub, "1.111.0".to_owned()), (Program::Web, "1.111.0".to_owned())]),
+            if to == &[(Program::Hub, "1.111.0".to_owned())]),
         "{job:?}"
     );
     assert_eq!(
@@ -439,7 +440,7 @@ fn the_updates_go_one_at_a_time_and_the_table_says_the_new_versions() {
     assert!(dashboard.update_all().is_none());
     assert!(dashboard.check().is_none());
 
-    // gasho-hub first (gasho-web may need its new version), Gasho.GPUI last. Each row is read again after its update.
+    // gasho-hub first, Gasho.GPUI last. Each row is read again after its update.
     let mut order = Vec::new();
     let mut reads = Vec::new();
     for done in 1..=5 {
@@ -491,7 +492,6 @@ fn the_updates_go_one_at_a_time_and_the_table_says_the_new_versions() {
         },
         RowId::Machine(0) => Status {
             hub: Some("1.111.0".into()),
-            web: Some("1.111.0".into()),
             daemon: Some("1.111.0".into()),
             claude: claude(true),
             ..bare(linux(false))
@@ -534,7 +534,6 @@ fn with_no_new_version_it_says_all_are_the_latest() {
     // What is in, and a gasho-hub newer than the latest release.
     let mut same = latest("1.110.2");
     same.programs[Program::Hub as usize] = Ok("1.110.0".into());
-    same.programs[Program::Web as usize] = Ok("1.110.3".into());
     same.programs[Program::Gpui as usize] = Ok("1.110.0".into());
     same.programs[Program::Senju as usize] = Ok("1.110.1".into());
     checked(&mut dashboard, same);
@@ -603,7 +602,6 @@ fn an_update_that_fails_says_so_on_its_cell_and_the_others_go_on() {
     finish_reads(&mut dashboard, reads, |row| match row {
         RowId::Machine(0) => Status {
             hub: Some("1.110.3".into()),
-            web: Some("1.110.3".into()),
             daemon: Some("1.111.0".into()),
             claude: claude(true),
             ..bare(linux(false))
@@ -699,7 +697,6 @@ mod over_http {
         let base = common::http(vec![
             ("/hub/latest.json", 200, manifest("1.111.0")),
             ("/daemon/latest.json", 200, manifest("1.110.0")),
-            ("/web/latest.json", 200, manifest("1.110.1")),
             ("/gpui/latest.json", 522, b"error code: 522".to_vec()),
             ("/senju/latest.json", 200, manifest("1.111")),
             ("/releases", 200, releases.as_bytes().to_vec()),
@@ -710,7 +707,6 @@ mod over_http {
         let of = |program: Program| latest.programs[program as usize].clone();
         assert_eq!(of(Program::Hub), Ok("1.111.0".into()));
         assert_eq!(of(Program::Daemon), Ok("1.110.0".into()));
-        assert_eq!(of(Program::Web), Ok("1.110.1".into()));
         let why = of(Program::Gpui).unwrap_err();
         assert!(why.contains("522"), "{why}");
         // A version not x.y.z is not taken as one.
@@ -786,7 +782,7 @@ mod over_ssh {
     use gasho_installer::ssh::Ssh;
     use gasho_installer::status;
 
-    use super::common;
+    use super::{Cell, Column, Dashboard, cells, common, destination, installed, mac, read};
 
     fn ssh(dir: &Path) -> Ssh {
         let program = dir.join("ssh");
@@ -825,7 +821,6 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
         let studio = dir.join("studio");
         let bin = studio.join(".local/bin");
         says(&bin.join("gasho-hub"), "1.110.3");
-        says(&bin.join("gasho-web"), "1.110.4");
         says(&bin.join("gasho-daemon"), "1.110.2");
         says(&bin.join("claude"), "2.1.11 (Claude Code)");
         // Senju's install.sh puts it in ~/.local/bin on Linux, and its app in /Applications on macOS.
@@ -839,7 +834,6 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
 
         let status = status::read(&ssh, "studio").unwrap();
         assert_eq!(status.hub.as_deref(), Some("1.110.3"));
-        assert_eq!(status.web.as_deref(), Some("1.110.4"));
         assert_eq!(status.daemon.as_deref(), Some("1.110.2"));
         assert_eq!(status.senju.as_deref(), Some("1.110.1"));
         let claude = status.claude.unwrap();
@@ -849,9 +843,48 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
 
         let empty = status::read(&ssh, "empty").unwrap();
         assert_eq!(
-            (empty.hub, empty.web, empty.daemon, empty.senju, empty.claude),
-            (None, None, None, None, None)
+            (empty.hub, empty.daemon, empty.senju, empty.claude),
+            (None, None, None, None)
         );
+    }
+
+    /// The Hub cell of `machine`, read over `ssh`.
+    fn hub_cell(ssh: &Ssh, machine: &str) -> Cell {
+        let mut dashboard = Dashboard::new(mac(), None);
+        let row = dashboard.add(destination(machine));
+        read(&mut dashboard, row, status::read(ssh, machine).unwrap());
+        cells(&dashboard, row)[Column::Hub.index()].clone()
+    }
+
+    #[test]
+    fn gasho_hub_is_in_without_gasho_web() {
+        let dir = common::folder("status-hub-alone");
+        let ssh = ssh(&dir);
+        says(&dir.join("studio/.local/bin/gasho-hub"), "1.110.3");
+        assert_eq!(hub_cell(&ssh, "studio"), installed("1.110.3"));
+    }
+
+    #[test]
+    fn a_gasho_web_left_on_a_machine_is_not_run_nor_shown() {
+        let dir = common::folder("status-web-left");
+        let ssh = ssh(&dir);
+        // It leaves a mark when it runs.
+        let web = |machine: &str| {
+            let path = dir.join(machine).join(".local/bin/gasho-web");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let ran = dir.join(format!("{machine}.ran"));
+            common::program(&path, &format!("#!/bin/sh\n: > '{}'\necho 1.90.0\n", ran.display()));
+            ran
+        };
+        says(&dir.join("studio/.local/bin/gasho-hub"), "1.110.3");
+        let ran = [web("studio"), web("attic")];
+
+        assert_eq!(hub_cell(&ssh, "studio"), installed("1.110.3"));
+        // gasho-web alone is not a Hub.
+        assert_eq!(hub_cell(&ssh, "attic"), Cell::Unavailable);
+        for ran in ran {
+            assert!(!ran.exists(), "{}", ran.display());
+        }
     }
 
     #[test]
