@@ -35,7 +35,7 @@ SPDX-License-Identifier: MPL-2.0
 - 行は、このコンピューターと、初回で「接続する」が通ったマシンと、「マシンを足す」で足したマシンです。足したマシンと Hub のマシンは `installer.json` の `machines`・`hub` に書きます
 - 開くたびに、マシンごとに 1 回 SSH でつなぎ、OS と CPU、`~/.local/bin` の `gasho-hub`・`gasho-daemon`・`gasho-senju`（macOS は `/Applications/Gasho Senju.app`）の `version`、`claude --version` を読みます。このコンピューターは同じものを手元の sh で読みます。Gasho.GPUI は版を出さないので、macOS の `.app` は `Info.plist` の `CFBundleShortVersionString` を、ほかはインストーラーが入れたときに置き場に書いた `version` を読みます
 - 「インストール」は、初回と同じ install.sh を流します。Daemon を入れたマシンは、Hub のマシンで `gasho-hub pair` を流して出た登録コードで、Gasho サーバーに登録します。Claude Code は `https://claude.ai/install.sh` を bash で流します
-- Claude Code の列は、Daemon のあるマシンにだけ出します。入っていて誰もログインしていない（`~/.claude.json` に `oauthAccount` が無い。Linux では `~/.claude/.credentials.json` も見る）と「ログインする」を出し、押すとこのコンピューターの端末（macOS は Terminal、Linux は最初に見つかった端末、Windows は cmd）で、`ssh -t <行き先> claude` を開きます。インストーラーのウィンドウが前に戻ると、その行を読み直します
+- Claude Code の列は、Daemon のあるマシンにだけ出します。入っていて誰もログインしていない（`~/.claude.json` に `oauthAccount` が無い。Linux では `~/.claude/.credentials.json` も見る）と「ログインする」を出し、押すとこのコンピューターの端末（macOS は Terminal、Linux は最初に見つかった端末、Windows は新しいコンソール）で、`ssh -t <行き先> claude` を開きます。インストーラーのウィンドウが前に戻ると、その行を読み直します
 - 「—」にするのは、Hub のないマシンの Hub、Windows のマシンの Hub と Daemon、画面の無いマシンと Windows のマシンの Senju、このコンピューターのほかの Desktop アプリ、Daemon の無いマシンの Claude Code です
 - 「マシンを足す」で足せるのは、初回の「＋」と同じく、一度接続したことのある行き先だけです。1 台が読めない・入れられないときは、その行に出て、ほかの行はそのままです
 

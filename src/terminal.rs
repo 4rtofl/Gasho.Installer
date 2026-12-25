@@ -7,10 +7,15 @@
 //! `ssh -t`.
 
 use std::io;
+#[cfg(windows)]
+use std::process::Command;
+#[cfg(not(windows))]
 use std::process::Stdio;
 
 use crate::install::quote;
-use crate::ssh::{self, Ssh};
+#[cfg(not(windows))]
+use crate::ssh;
+use crate::ssh::Ssh;
 
 /// What the terminal runs: Claude Code at `claude` on this computer, or on `destination` over ssh, its path in quotes
 /// for the machine's shell.
@@ -32,7 +37,7 @@ pub fn login(ssh: &Ssh, destination: Option<&str>, claude: &str) -> Result<(), S
 }
 
 /// Starts `program` and leaves it running, with a thread to reap it when it ends.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn start(program: &str, args: &[String]) -> io::Result<()> {
     let mut child = ssh::command(program)
         .args(args)
@@ -72,12 +77,23 @@ fn open(command: &[String]) -> io::Result<()> {
     }
 }
 
-/// Windows: `start` opens a console of its own for the command.
+/// Windows: `command` in a console of its own, started as it is, each word an argument. Its standard streams are left
+/// unset, for the console's to be used: the installer, a program without a console, has none to hand on.
+#[cfg(windows)]
+pub fn console(command: &[String]) -> Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    let mut console = Command::new(&command[0]);
+    console.args(&command[1..]).creation_flags(CREATE_NEW_CONSOLE);
+    console
+}
+
+/// Windows: opens [`console`] and leaves it running, with a thread that waits for it to end.
 #[cfg(windows)]
 fn open(command: &[String]) -> io::Result<()> {
-    let mut args = vec!["/c".to_owned(), "start".to_owned(), "Claude Code".to_owned()];
-    args.extend(command.iter().cloned());
-    start("cmd", &args)
+    let mut child = console(command).spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Linux and the others: the first of a desktop's terminals there is, each with what goes before the command it runs,

@@ -17,7 +17,7 @@ mod common;
 use gasho_installer::dashboard::{self, Band, Cell, Column, Dashboard, Ended, Job};
 use gasho_installer::flow::{RowId, Tone};
 use gasho_installer::hosts::{AddError, Destination};
-use gasho_installer::status::{Claude, Status};
+use gasho_installer::status::{self, Claude, Status};
 use gasho_installer::system::{Os, System};
 use gasho_installer::update::{Latest, Program};
 
@@ -669,6 +669,48 @@ fn a_new_release_of_the_installer_is_told() {
     assert_eq!(dashboard.installer_update(), Some("1.111.0"));
 }
 
+/// 完了の条件 3 of 4rtofl/Gasho.Installer#23.
+#[test]
+fn claude_code_is_used_at_an_absolute_path_without_control_characters() {
+    let row = RowId::Machine(0);
+    let answered = |path: &str| {
+        let answer = format!(
+            "kernel=Linux\narch=x86_64\nname=Ubuntu 24.04\ndesktop=no\ndaemon=1.110.2\n\
+             claude=2.1.11 (Claude Code)\nclaude_path={path}\nclaude_login=no\n"
+        );
+        let mut dashboard = Dashboard::new(mac(), None);
+        dashboard.add(destination("gpu-box"));
+        read(&mut dashboard, row, status::parse(true, &answer, "").unwrap());
+        dashboard
+    };
+    for path in [
+        "/home/dev/.local/bin/claude",
+        "/home/太郎/.local/bin/claude",
+        "/Users/dev & ops/50% \"a|b\"/claude",
+    ] {
+        let mut dashboard = answered(path);
+        assert_eq!(cells(&dashboard, row)[Column::Claude.index()], Cell::Login, "{path:?}");
+        assert_eq!(dashboard.login(row), Some((Some("gpu-box".into()), path.into())));
+    }
+    for path in [
+        "claude",
+        "./claude",
+        "~/.local/bin/claude",
+        "/home/dev/a\tb/claude",
+        "/home/dev/a\u{1b}b/claude",
+        "/home/dev/a\u{7f}b/claude",
+        "/home/dev/a\u{85}b/claude",
+    ] {
+        let mut dashboard = answered(path);
+        assert_eq!(
+            cells(&dashboard, row)[Column::Claude.index()],
+            Cell::Install,
+            "{path:?}"
+        );
+        assert_eq!(dashboard.login(row), None, "{path:?}");
+    }
+}
+
 /// Reads the latest releases and replaces Gasho.GPUI from an HTTP server of the test's own, in place of
 /// gasho.4rtofl.org and GitHub's API.
 mod over_http {
@@ -894,6 +936,19 @@ HOME='{dir}'/"$dest" GASHO_SENJU_APPLICATIONS='{dir}'/"$dest"/Applications PATH=
         says(&dir.join("gpu-box/.local/bin/claude"), "2.1.11 (Claude Code)");
         let claude = status::read(&ssh, "gpu-box").unwrap().claude.unwrap();
         assert!(!claude.logged_in);
+    }
+
+    #[test]
+    fn claude_code_in_a_folder_with_a_control_character_is_not_used() {
+        let dir = common::folder("status-path");
+        let ssh = ssh(&dir);
+        for (home, used) in [("太郎 & 花子", true), ("gpu\u{1}box", false)] {
+            let program = dir.join(home).join(".local/bin/claude");
+            says(&program, "2.1.11 (Claude Code)");
+            let claude = status::read(&ssh, home).unwrap().claude;
+            let path = claude.map(|claude| claude.path);
+            assert_eq!(path.as_deref(), used.then(|| program.to_str().unwrap()), "{home:?}");
+        }
     }
 
     #[test]
