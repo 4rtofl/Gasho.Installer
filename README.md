@@ -21,7 +21,7 @@ SPDX-License-Identifier: MPL-2.0
 - 1・2・4 の一覧の先頭は「このコンピューター」です。このコンピューターには SSH を使わず、手元の sh で同じ install.sh を流します（[4rtofl/Gasho.Epic#1190](https://github.com/4rtofl/Gasho.Epic/issues/1190)）
 - サーバーには、その OS の `ssh` で入ります。ssh-agent と `~/.ssh/config` の鍵でつなぎ、パスワードは聞きません（`BatchMode=yes`）。一覧に出すのは、`~/.ssh/config` の `Host` と known_hosts の行き先のうち、一度接続したことのあるものです。「＋」で足せるのも、一度接続したことのある行き先だけです
 - サーバーでは、`https://gasho.4rtofl.org/<daemon・hub・senju>/install.sh` を流します。gasho-daemon・Gasho.GPUI・gasho-senju は、2 の gasho-hub が出す登録コード（`gasho-hub pair`）で、その gasho-hub に登録します
-- gasho-hub をこのコンピューターに入れたときは、`gasho-hub pair` を手元の sh で流します。このコンピューターは `127.0.0.1` の gasho-hub・gasho-web に、サーバーは、そのサーバーの `SSH_CONNECTION` の先頭（インストーラーの ssh の接続元の住所）の gasho-web に登録します
+- gasho-hub をこのコンピューターに入れたときは、`gasho-hub pair` を手元の sh で流します。このコンピューターは `127.0.0.1` の gasho-hub に、サーバーは、そのサーバーの `SSH_CONNECTION` の先頭（インストーラーの ssh の接続元の住所）の gasho-hub に登録します
 - Gasho.GPUI と、このコンピューターが Windows のときの gasho-senju は、`https://gasho.4rtofl.org/<gpui・senju>/latest.json` のアーカイブを、大きさと SHA-256 を確かめたうえで展開します
 - Gasho.GPUI を入れる先は、Linux が `~/.local/share/gasho/gpui/`（`$XDG_DATA_HOME`）、Windows が `%LOCALAPPDATA%\Programs\gasho-gpui\` です。macOS では、`latest.json` の `darwin-arm64-app` の zip から `Gasho Canary.app` を `/Applications` に入れます（書けなければ `~/Applications`。[4rtofl/Gasho.Epic#1441](https://github.com/4rtofl/Gasho.Epic/issues/1441)）
   - macOS と Linux では、`~/.local/bin/gasho-gpui` が、入れた実行ファイルを指します。macOS では `Gasho Canary.app/Contents/MacOS/gasho-gpui` です

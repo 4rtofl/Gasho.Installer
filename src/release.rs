@@ -707,9 +707,9 @@ pub fn senju_windows_version() -> Option<String> {
     Some(said.split_whitespace().last().unwrap_or_default().to_owned())
 }
 
-/// Senju on this computer, a Windows one, registered with gasho-hub on `hub` (this computer when `None`) through
-/// gasho-web at `server`. It starts at each logon from the user's `Run` key: a task of the Task Scheduler that runs at
-/// logon needs an administrator, and Senju must not run as one.
+/// Senju on this computer, a Windows one, registered with gasho-hub on `hub` (this computer when `None`), at `server`.
+/// It starts at each logon from the user's `Run` key: a task of the Task Scheduler that runs at logon needs an
+/// administrator, and Senju must not run as one.
 pub fn senju_windows(ssh: &Ssh, hub: Option<&str>, server: &str) -> Result<Vec<String>, String> {
     let agent = agent();
     let (_, archive, bytes) = fetch(&agent, SENJU, "windows-x64")?;
