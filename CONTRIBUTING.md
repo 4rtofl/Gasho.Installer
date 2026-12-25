@@ -15,7 +15,7 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 - `fmt`（`reuse lint` も流す。下の「著作権とライセンスの表示」）
 - `clippy (linux-x64)`
 - `test (linux-x64)`
-- `darwin-arm64`（macOS のランナーで clippy と test を流す）
+- `darwin-arm64`（macOS のランナーで clippy と test を流す。Draft の PR では流れない。下の「Draft の PR と macOS」）
 - `windows-x64`（Windows のランナーで clippy と test を流す）
 - `scripts`（リリースのスクリプト `scripts/*.ts` の試験と、シェルのスクリプトの構文）
 - `epic-approved`（承認の要る Epic の sub PR を、その Epic の PR が承認されるまで main に入れない。[4rtofl/Gasho.Epic#894](https://github.com/4rtofl/Gasho.Epic/issues/894)）
@@ -29,6 +29,13 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 CI の `ael`（下の「AEL」）も、すべての PR と main への push で流れます。必須のチェックではありません（2 週の様子見のあとに、必須にするかを別の Issue で決める。[4rtofl/Gasho.Epic#1200](https://github.com/4rtofl/Gasho.Epic/issues/1200)）。
 
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
+
+### Draft の PR と macOS
+
+GitHub の macOS のランナーが足りないので、macOS の job（`darwin-arm64` と、`release.yml` の試しの `native (darwin-arm64)`・`open (darwin-arm64)`）は、Draft の PR では流れません。Draft を外すと、push し直さなくても、macOS を含むすべての job が流れます（[4rtofl/Gasho.Epic#1435](https://github.com/4rtofl/Gasho.Epic/issues/1435)）。Linux と Windows の job は、Draft でも流れます。
+
+- Draft のあいだは、これらの名前のチェックは付きません。job を `if` で飛ばすと GitHub が成功と数えるので、matrix から外しています
+- Draft の試しの Artifact `release` には、macOS のアーカイブが入りません。macOS のものが要るときは、Draft を外します
 
 ## 手元で確かめる
 
@@ -47,9 +54,9 @@ gh pr checks <PR の番号> -R 4rtofl/Gasho.Installer
 gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed
 ```
 
-試す前にマージされたくないときは、Draft の PR（`gh pr create --draft`）で CI を回します。sub PR の自動マージは Draft を対象にしませんが、CI の `pull_request` は Draft でも走ります。手元でビルドするのは、利用者が頼んだときと、GitHub Actions が使えないときだけです。そのとき Linux で組むには、GPUI のために `sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev`（Debian・Ubuntu）が要ります。
+試す前にマージされたくないときは、Draft の PR（`gh pr create --draft`）で CI を回します。sub PR の自動マージは Draft を対象にしませんが、CI の `pull_request` は Draft でも走ります（macOS の job だけは、Draft を外したときに走ります）。手元でビルドするのは、利用者が頼んだときと、GitHub Actions が使えないときだけです。そのとき Linux で組むには、GPUI のために `sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev`（Debian・Ubuntu）が要ります。
 
-できたものが要るとき（画面を撮る、動きを確かめる）は、手元でビルドせず、PR の `release.yml` の試しの Artifact `release` を受け取ります（`gh run download <run> -R 4rtofl/Gasho.Installer -n release -D release`）。3 つの OS のアーカイブが入っています。
+できたものが要るとき（画面を撮る、動きを確かめる）は、手元でビルドせず、PR の `release.yml` の試しの Artifact `release` を受け取ります（`gh run download <run> -R 4rtofl/Gasho.Installer -n release -D release`）。3 つの OS のアーカイブが入っています（Draft の PR では、macOS を除く 2 つ）。
 
 ## AEL
 
@@ -87,7 +94,7 @@ cp "$TMPDIR/ael-pins/ael.pins" .ael/ael.pins
 - Windows のものは署名しません（Gasho.GPUI と同じ。[4rtofl/Gasho.Epic#998](https://github.com/4rtofl/Gasho.Epic/issues/998)）
 - Beta のチャネルにだけ出します。Stable（Gasho.Epic の `stable.json`）には、まだ入れません
 
-`release.yml` は main に入るまで手で流せないので、上の「必須のチェック」の下に書いたファイルを変えた PR では、試しとして流れます。3 つの OS で組んで詰め、本当のリリースと同じ確かめをして開き、Artifact `release` に置きます。権限は読むだけで、タグ・リリース・attestation を作らず、secret も使いません（`Gasho Installer.app` は使い捨ての証明書で署名し、公証しない）。
+`release.yml` は main に入るまで手で流せないので、上の「必須のチェック」の下に書いたファイルを変えた PR では、試しとして流れます。3 つの OS で組んで詰め、本当のリリースと同じ確かめをして開き、Artifact `release` に置きます（Draft の PR では、macOS を除く 2 つの OS）。権限は読むだけで、タグ・リリース・attestation を作らず、secret も使いません（`Gasho Installer.app` は使い捨ての証明書で署名し、公証しない）。
 
 ### 組織の管理者が行うこと
 

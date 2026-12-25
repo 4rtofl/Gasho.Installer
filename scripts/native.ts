@@ -41,6 +41,15 @@ export const RELEASE_TARGETS: Record<string, string> = {
   "linux-x64": "x86_64-unknown-linux-gnu",
   "windows-x64": "x86_64-pc-windows-msvc",
 };
+
+/**
+ * The machines a release must have: each of RELEASE_TARGETS, but for the one GASHO_INSTALLER_WITHOUT names. Only
+ * release.yml's trial of a draft pull request sets it (darwin-arm64), since that builds nothing on macOS.
+ */
+export function wantedTargets(): string[] {
+  return Object.keys(RELEASE_TARGETS).filter((p) => p !== process.env.GASHO_INSTALLER_WITHOUT);
+}
+
 /** What the program is built from: what goes into a release (release.ts's SOURCES has these too). */
 export const SOURCES = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src", "macos/scripts"];
 /** The app of macOS, as macos/scripts/bundle.sh names it. */

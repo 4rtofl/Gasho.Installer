@@ -34,12 +34,15 @@
 # request, with the version of its source), the three machines are built and packed and checked and opened as a
 # release's, and the files are in the Artifact release (gh run download <run> -n release). A trial reads only: no
 # tag, no release, no attestation, no secret (Gasho Installer.app is signed with a certificate made for the run, and
-# not notarized).
+# not notarized). The trial of a draft leaves macOS out, whose runners are few: native and open have no darwin-arm64 in
+# their matrix (not skipped by an `if`, which GitHub counts as passed), and pack packs and checks the other two
+# (GASHO_INSTALLER_WITHOUT). Marking the pull request ready for review runs the whole trial (4rtofl/Gasho.Epic#1435).
 name: Release
 
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/release.yml
       - scripts/**
@@ -93,16 +96,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # No macOS in the trial of a draft. A release (workflow_dispatch) has no pull request, so all three.
+        platform: ${{ fromJSON(github.event.pull_request.draft && '["linux-x64", "windows-x64"]' || '["darwin-arm64", "linux-x64", "windows-x64"]') }}
         include:
-          - platform: darwin-arm64
-            runner: macos-15
           # On an Ubuntu older than the runner's: glibc runs only what was built against it or an older one.
           - platform: linux-x64
-            runner: ubuntu-latest
             container: ubuntu:22.04
-          - platform: windows-x64
-            runner: windows-latest
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'darwin-arm64' && 'macos-15' || matrix.platform == 'windows-x64' && 'windows-latest' || 'ubuntu-latest' }}
     container: ${{ matrix.container }}
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
@@ -153,6 +153,8 @@ jobs:
       PLAN: ${{ needs.plan.outputs.plan }}
       # The release is not built without the program of each machine (scripts/pack.ts).
       GASHO_NATIVE_REQUIRED: "1"
+      # But for macOS in the trial of a draft, which native did not build. Empty in a release.
+      GASHO_INSTALLER_WITHOUT: ${{ github.event.pull_request.draft && 'darwin-arm64' || '' }}
       # A release's app has the ticket of its notarization (scripts/check-release.ts).
       GASHO_INSTALLER_RELEASE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
     steps:
@@ -192,14 +194,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: darwin-arm64
-            runner: macos-15
-          - platform: linux-x64
-            runner: ubuntu-latest
-          - platform: windows-x64
-            runner: windows-latest
-    runs-on: ${{ matrix.runner }}
+        # As native: no macOS in the trial of a draft.
+        platform: ${{ fromJSON(github.event.pull_request.draft && '["linux-x64", "windows-x64"]' || '["darwin-arm64", "linux-x64", "windows-x64"]') }}
+    runs-on: ${{ matrix.platform == 'darwin-arm64' && 'macos-15' || matrix.platform == 'windows-x64' && 'windows-latest' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:

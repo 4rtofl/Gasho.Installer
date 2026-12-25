@@ -5,7 +5,8 @@
 // Checks the files of a release that pack.ts built (or that were downloaded from one), as what reads them will (as
 // Gasho.Senju's scripts/check-release.ts):
 //
-//   - manifest.json has the version in Cargo.toml, and an archive for each of RELEASE_TARGETS
+//   - manifest.json has the version in Cargo.toml, and an archive for each of RELEASE_TARGETS, but for those of
+//     GASHO_INSTALLER_WITHOUT (the trial of a draft: native.ts)
 //   - each archive is there, with the name, size and SHA-256 manifest.json says
 //   - linux-x64's and windows-x64's have the program alone at their top (gasho-installer, executable;
 //     gasho-installer.exe)
@@ -19,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { installerVersion } from "./cargo.ts";
-import { APP, RELEASE_TARGETS, ROOT } from "./native.ts";
+import { APP, ROOT, wantedTargets } from "./native.ts";
 import { archiveName, MANIFEST, type Manifest, OUT, programName, readManifest, readZip, sha256 } from "./pack.ts";
 
 /** The identifier of Gasho Installer.app (macos/scripts/bundle.sh): it never changes. */
@@ -76,7 +77,7 @@ export function check(dir: string, root = ROOT, notarized = process.env.GASHO_IN
   const want = installerVersion(root);
   if (manifest.version !== want) problems.push(`${MANIFEST} says ${manifest.version}, not ${want}`);
   const platforms = Object.keys(manifest.platforms ?? {}).sort();
-  const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
+  const missing = wantedTargets().filter((p) => !platforms.includes(p));
   if (missing.length > 0) problems.push(`no archive for ${missing.join(", ")}`);
 
   for (const platform of platforms) {
@@ -120,5 +121,5 @@ if (import.meta.main) {
     for (const p of problems) console.error(`✗ ${p}`);
     process.exit(1);
   }
-  console.log(`✓ gasho-installer ${installerVersion()}: ${Object.keys(RELEASE_TARGETS).join(", ")}`);
+  console.log(`✓ gasho-installer ${installerVersion()}: ${wantedTargets().join(", ")}`);
 }
