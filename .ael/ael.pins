@@ -10,7 +10,7 @@
         "tests::self_update::an_archive_that_is_not_the_manifests_or_not_whole_is_not_put_in": {
           "file": "tests/self_update.rs",
           "signature_hash": "b81e5e7442a6cc045a5d4c7ef0f65ec6532969b10c0daef534839def82c230ee",
-          "body_hash": "684761c9d7bb9c6e429dfd1a5acb040ba3454195072c0c221aba115e1990299f"
+          "body_hash": "243cc0bdcea3b4edfa47939ac098d581c5e7055ec08698d589010bad73f22160"
         }
       }
     },
