@@ -37,6 +37,11 @@ fn archive(text: &str) -> Vec<u8> {
     common::tar_gz(program.to_str().unwrap(), text.as_bytes())
 }
 
+/// A program that answers `--version` as the installer of `version` does.
+fn answering(version: &str) -> String {
+    format!("#!/bin/sh\necho \"gasho-installer {version}\"\n")
+}
+
 /// A release 1.111.0 with `archive`, whose manifest says `version`, and `size` and the SHA-256 of `of`.
 fn release(archive: &[u8], version: &str, size: usize, of: &[u8]) -> Vec<(&'static str, u16, Vec<u8>)> {
     let sha256 = Sha256::digest(of).iter().fold(String::new(), |mut hex, byte| {
@@ -68,22 +73,48 @@ fn names(dir: &Path) -> Vec<String> {
 
 #[test]
 fn an_archive_that_is_not_the_manifests_or_not_whole_is_not_put_in() {
-    let new = archive("new");
+    if release::this_platform().is_none() {
+        return;
+    }
+    // Its program answers the version asked for, as the one that goes in does in
+    // `a_new_version_is_made_ready_beside_the_one_in`: left unchecked, the archive would go in here too.
+    let new = archive(&answering("1.111.0"));
     let size = new.len();
+    let more = size + 1;
     let cut = "/installer-v1.111.0/gasho-installer-test.tar.gz";
     let releases = [
-        ("the SHA-256", common::http(release(&new, "1.111.0", size, b"other"))),
-        ("the size", common::http(release(&new, "1.111.0", size + 1, &new))),
-        ("cut off", common::http_cut(release(&new, "1.111.0", size, &new), cut)),
-        ("the version", common::http(release(&new, "1.110.0", size, &new))),
-        ("no release", common::http(vec![])),
+        (
+            "the SHA-256",
+            common::http(release(&new, "1.111.0", size, b"other")),
+            format!("{FILE} の SHA-256 が manifest と違います"),
+        ),
+        (
+            "the size",
+            common::http(release(&new, "1.111.0", more, &new)),
+            format!("{FILE} は {size} バイトで、manifest の {more} バイトと違います"),
+        ),
+        (
+            "cut off",
+            common::http_cut(release(&new, "1.111.0", size, &new), cut),
+            format!("{FILE} を読めません"),
+        ),
+        (
+            "the version",
+            common::http(release(&new, "1.110.0", size, &new)),
+            "manifest は 1.110.0 のものです".to_owned(),
+        ),
+        (
+            "no release",
+            common::http(vec![]),
+            "manifest.json が 404 を返しました".to_owned(),
+        ),
     ];
-    for (what, base) in releases {
+    for (what, base, because) in releases {
         let root = common::folder("self-update-refused");
         let dir = root.join("apps");
         let installed = unpacked(&dir, "old");
-        let refused = self_update::prepare(&base, "1.111.0", &installed, &root.join("lock"));
-        assert!(refused.is_err(), "{what}");
+        let why = self_update::prepare(&base, "1.111.0", &installed, &root.join("lock")).expect_err(what);
+        assert!(why.contains(&because), "{what}: {why}");
         // The version in is as it was, and nothing is left beside it.
         let program = self_update::program_in(&installed);
         assert_eq!(fs::read_to_string(program).unwrap(), "old", "{what}");
@@ -151,19 +182,19 @@ mod with_programs {
         if release::this_platform().is_none() {
             return;
         }
-        for (says, ready) in [("1.111.0", true), ("1.110.0", false)] {
+        for (version, ready) in [("1.111.0", true), ("1.110.0", false)] {
             let root = common::folder("self-update-ready");
             let dir = root.join("apps");
             let installed = unpacked(&dir, "old");
-            let new = archive(&format!("#!/bin/sh\necho \"gasho-installer {says}\"\n"));
+            let new = archive(&answering(version));
             let base = common::http(release(&new, "1.111.0", new.len(), &new));
             let held = self_update::prepare(&base, "1.111.0", &installed, &root.join("lock"));
-            assert_eq!(held.is_ok(), ready, "{says}: {held:?}");
+            assert_eq!(held.is_ok(), ready, "{version}: {held:?}");
             // The program unpacked is the one that is to go in, and the one in is as it was.
             let staged = self_update::program_in(&self_update::staged(&installed));
-            assert_eq!(staged.is_file(), ready, "{says}");
+            assert_eq!(staged.is_file(), ready, "{version}");
             let program = self_update::program_in(&installed);
-            assert_eq!(fs::read_to_string(program).unwrap(), "old", "{says}");
+            assert_eq!(fs::read_to_string(program).unwrap(), "old", "{version}");
         }
     }
 
