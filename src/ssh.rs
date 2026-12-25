@@ -151,8 +151,19 @@ impl Ssh {
 
     /// Runs `script` with sh on `destination`, given on its standard input.
     pub fn run(&self, destination: &str, script: &str) -> Result<Output, String> {
+        self.run_with_options(&[], destination, script)
+    }
+
+    /// [`Ssh::run`] over IPv4 alone, on a connection of its own: one that ControlMaster shares may be over IPv6.
+    pub fn run_over_ipv4(&self, destination: &str, script: &str) -> Result<Output, String> {
+        let options = ["-o", "AddressFamily=inet", "-o", "ControlPath=none"];
+        self.run_with_options(&options, destination, script)
+    }
+
+    fn run_with_options(&self, options: &[&str], destination: &str, script: &str) -> Result<Output, String> {
         let mut command = self.ssh();
         command
+            .args(options)
             .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-T", "--"])
             .arg(destination)
             .args(["sh", "-s"]);

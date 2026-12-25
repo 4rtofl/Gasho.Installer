@@ -22,6 +22,9 @@ SPDX-License-Identifier: MPL-2.0
 - サーバーには、その OS の `ssh` で入ります。ssh-agent と `~/.ssh/config` の鍵でつなぎ、パスワードは聞きません（`BatchMode=yes`）。一覧に出すのは、`~/.ssh/config` の `Host` と known_hosts の行き先のうち、一度接続したことのあるものです。「＋」で足せるのも、一度接続したことのある行き先だけです
 - サーバーでは、`https://gasho.4rtofl.org/<daemon・hub・senju>/install.sh` を流します。gasho-daemon・Gasho.GPUI・gasho-senju は、2 の gasho-hub が出す登録コード（`gasho-hub pair`）で、その gasho-hub に登録します
 - gasho-hub をこのコンピューターに入れたときは、`gasho-hub pair` を手元の sh で流します。このコンピューターは `127.0.0.1` の gasho-hub に、サーバーは、そのサーバーの `SSH_CONNECTION` の先頭（インストーラーの ssh の接続元の住所）の gasho-hub に登録します
+  - 接続元が IPv6 で、次の登録できない住所のときは、同じサーバーに IPv4 でつなぎ直し、そこで見える住所を使います
+  - 接続元が次の住所なら、登録コードを作らずに止まり、わけと `~/.ssh/config` の `HostName` の直し方をその行に出します。公の IP アドレスとグローバルの IPv6（gasho-daemon が、暗号化されない接続として断る）、リンクローカルの IPv6（`fe80::1%eth0` のようなインターフェースの名前を URL に書けない）、`127.0.0.1` と `::1`（ポート転送を通っていて、そのサーバー自身を指す）
+  - LAN の外のサーバーは、Tailscale の住所でつなぎます。このコンピューターの `~/.config/gasho/hub.env` に `GASHO_ALLOW_NETS=lan,tailscale` を書き、gasho-hub を起動し直してから登録します（既定の `lan` だけでは、gasho-hub が Tailscale の IPv4 からの接続を断る）
 - Gasho.GPUI と、このコンピューターが Windows のときの gasho-senju は、`https://gasho.4rtofl.org/<gpui・senju>/latest.json` のアーカイブを、大きさと SHA-256 を確かめたうえで展開します
 - Gasho.GPUI を入れる先は、Linux が `~/.local/share/gasho/gpui/`（`$XDG_DATA_HOME`）、Windows が `%LOCALAPPDATA%\Programs\gasho-gpui\` です。macOS では、`latest.json` の `darwin-arm64-app` の zip から `Gasho Canary.app` を `/Applications` に入れます（書けなければ `~/Applications`。[4rtofl/Gasho.Epic#1441](https://github.com/4rtofl/Gasho.Epic/issues/1441)）
   - macOS と Linux では、`~/.local/bin/gasho-gpui` が、入れた実行ファイルを指します。macOS では `Gasho Canary.app/Contents/MacOS/gasho-gpui` です

@@ -12,8 +12,10 @@
 //! its own.
 //!
 //! gasho-hub on this computer gives its codes from this computer's sh. This computer reaches it at 127.0.0.1, and a
-//! machine at the address its ssh connection from this computer comes from ([`server`]).
+//! machine at the address its ssh connection from this computer comes from ([`server`]). Where the machine cannot
+//! register at that address, no code is made ([`seen_from`]).
 
+use std::net::IpAddr;
 use std::process::Output;
 use std::sync::Mutex;
 
@@ -60,12 +62,73 @@ pub fn parse_connection(stdout: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// This computer's address as `destination` sees it: where the installer's ssh connection to it comes from.
+/// This computer's address as `destination` sees it, where it registers with gasho-hub: where the installer's ssh
+/// connection to it comes from. When that is an IPv6 address it cannot register at, the one it sees over IPv4: a name
+/// of the LAN's (`studio.local`) may lead to a link-local address first. ssh knows the machine's host key there too.
 pub fn seen_from(ssh: &Ssh, destination: &str) -> Result<String, String> {
-    let output = ssh.run(destination, CONNECTION)?;
-    outcome(&output)?;
-    parse_connection(&String::from_utf8_lossy(&output.stdout))
-        .ok_or_else(|| format!("{destination} から見たこのコンピューターの住所が分かりません"))
+    let address = connection_from(destination, &ssh.run(destination, CONNECTION)?)?;
+    registers_at(destination, &address).or_else(|why| {
+        if !address.contains(':') {
+            return Err(why);
+        }
+        let over_ipv4 = ssh.run_over_ipv4(destination, CONNECTION);
+        match over_ipv4.and_then(|output| connection_from(destination, &output)) {
+            Ok(address) => registers_at(destination, &address),
+            Err(_) => Err(why),
+        }
+    })
+}
+
+fn connection_from(destination: &str, output: &Output) -> Result<String, String> {
+    outcome(output)?;
+    parse_connection(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| no_address(destination))
+}
+
+fn no_address(destination: &str) -> String {
+    format!("{destination} から見たこのコンピューターの住所が分かりません")
+}
+
+/// `address`, where `destination` sees this computer, for the URL it registers at, or why it cannot register there.
+fn registers_at(destination: &str, address: &str) -> Result<String, String> {
+    // sshd names the interface of a link-local address (`fe80::1%eth0`).
+    let ip = address.split('%').next().unwrap_or(address);
+    let ip = ip
+        .parse::<IpAddr>()
+        .map_err(|_| no_address(destination))?
+        .to_canonical();
+    if ip.is_loopback() {
+        // A forwarded port: at that address, the machine reaches itself, and whatever listens there gets the code.
+        return Err(format!(
+            "{destination} からは、このコンピューターが {destination} 自身の住所（{ip}）に見えます。~/.ssh/config の HostName を、ポート転送を通らずにつながる {destination} の住所に変えてください"
+        ));
+    }
+    if matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local()) {
+        // It needs the interface's name, which a URL cannot have.
+        return Err(format!(
+            "{destination} とは IPv6 のリンクローカルの住所（{address}）でつながっていて、この住所には登録できません。~/.ssh/config の HostName を、{destination} の IPv4 の住所に変えてください"
+        ));
+    }
+    if is_public(ip) {
+        return Err(format!(
+            "{destination} からは、このコンピューターが公の IP アドレス（{ip}）に見えます。通信が暗号化されないので、登録できません。~/.ssh/config の HostName を、{destination} の LAN か Tailscale の住所に変えてください（Tailscale なら、このコンピューターの ~/.config/gasho/hub.env に GASHO_ALLOW_NETS=lan,tailscale も要ります）"
+        ));
+    }
+    Ok(ip.to_string())
+}
+
+/// Whether gasho-daemon takes `ip` for a public address, which it does not register with over http (`http_to` in its
+/// config.rs). gasho-hub answers none of these either, unless its GASHO_ALLOW_NETS says so.
+fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let tailscale = ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+            !(tailscale || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified())
+        }
+        // Tailscale's are unique local ones.
+        IpAddr::V6(ip) => {
+            !(ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_unspecified())
+        }
+    }
 }
 
 /// gasho-hub on `hub`, as `from` (this computer when `None`) reaches it.
