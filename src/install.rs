@@ -28,9 +28,7 @@ pub const CLAUDE: &str = "https://claude.ai/install.sh";
 /// What a script prints when the machine's services stop as its user logs out: Linux without
 /// `loginctl enable-linger`, which only an administrator may turn on where polkit does not let the user.
 pub const LINGER_OFF: &str = "gasho-installer: linger=no";
-/// gasho-web's port: where a gasho-daemon and a Senju register, and a browser opens Gasho.
-pub const WEB_PORT: u16 = 7740;
-/// gasho-hub's port: what Gasho.GPUI talks to.
+/// gasho-hub's port: where a gasho-daemon, a Senju and Gasho.GPUI register. gasho-web's, 7740, takes no registration.
 pub const HUB_PORT: u16 = 7742;
 
 /// `http://host:port`, with an IPv6 address in brackets.
@@ -40,11 +38,6 @@ pub fn url(hostname: &str, port: u16) -> String {
     } else {
         format!("http://{hostname}:{port}")
     }
-}
-
-/// gasho-web on the machine gasho-hub is on.
-pub fn web_url(hub: &Destination) -> String {
-    url(&hub.hostname, WEB_PORT)
 }
 
 /// gasho-hub.
@@ -153,8 +146,7 @@ pub fn pair_code(ssh: &Ssh, hub: &str) -> Result<String, String> {
         .ok_or_else(|| "gasho-hub pair が登録コードを出しませんでした".to_owned())
 }
 
-/// Registers the gasho-daemon on `destination` (this computer when `None`) with gasho-hub on `hub`, through gasho-web
-/// at `server`.
+/// Registers the gasho-daemon on `destination` (this computer when `None`) with gasho-hub on `hub`, at `server`.
 pub fn register(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -> Result<Vec<String>, String> {
     let code = pair_code(ssh, hub)?;
     let args = format!("register --server {} --code {}", quote(server), quote(&code));
@@ -163,7 +155,7 @@ pub fn register(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -
 }
 
 /// Senju on `destination` (this computer when `None`, but for Windows: [`release::senju_windows`]), registered with
-/// gasho-hub on `hub` through gasho-web at `server`.
+/// gasho-hub on `hub`, at `server`.
 pub fn senju(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -> Result<Vec<String>, String> {
     let code = pair_code(ssh, hub)?;
     let args = format!("--server {} --code {}", quote(server), quote(&code));
@@ -192,7 +184,7 @@ pub fn run(ssh: &Ssh, job: &Job) -> Ended {
         Job::Daemon { destination, .. } => Ended::Finished(daemon(ssh, Some(&destination.name))),
         Job::Hub { destination, .. } => Ended::Finished(hub(ssh, &destination.name)),
         Job::Register { destination, hub, .. } => {
-            Ended::Finished(register(ssh, Some(&destination.name), &hub.name, &web_url(hub)))
+            Ended::Finished(register(ssh, Some(&destination.name), &hub.name, &hub_url(hub)))
         }
         Job::Gpui { hub } => Ended::Finished(release::gpui(ssh, hub)),
         Job::Senju { target, hub, .. } => Ended::Finished(match target {
@@ -204,9 +196,10 @@ pub fn run(ssh: &Ssh, job: &Job) -> Ended {
 
 /// Senju on `destination`, or on this computer when `None`, registered with gasho-hub on `hub`.
 fn senju_on(ssh: &Ssh, destination: Option<&str>, hub: &Destination) -> Result<Vec<String>, String> {
+    let server = hub_url(hub);
     match destination {
-        None if cfg!(windows) => release::senju_windows(ssh, hub),
-        destination => senju(ssh, destination, &hub.name, &web_url(hub)),
+        None if cfg!(windows) => release::senju_windows(ssh, &hub.name, &server),
+        destination => senju(ssh, destination, &hub.name, &server),
     }
 }
 
@@ -237,7 +230,7 @@ pub fn run_dashboard(ssh: &Ssh, job: &dashboard::Job) -> dashboard::Ended {
             Column::Hub => Err("Hub はダッシュボードからは入れられません".to_owned()),
         }),
         Job::Register { destination, hub, .. } => {
-            Ended::Finished(register(ssh, name(destination), &hub.name, &web_url(hub)))
+            Ended::Finished(register(ssh, name(destination), &hub.name, &hub_url(hub)))
         }
         Job::Check => Ended::Checked(update::check(
             RELEASES,

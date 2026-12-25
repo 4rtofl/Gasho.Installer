@@ -707,19 +707,18 @@ pub fn senju_windows_version() -> Option<String> {
     Some(said.split_whitespace().last().unwrap_or_default().to_owned())
 }
 
-/// Senju on this computer, a Windows one, registered with gasho-hub on `hub`. It starts at each logon from the
-/// user's `Run` key: a task of the Task Scheduler that runs at logon needs an administrator, and Senju must not run as
-/// one.
-pub fn senju_windows(ssh: &Ssh, hub: &Destination) -> Result<Vec<String>, String> {
+/// Senju on this computer, a Windows one, registered with gasho-hub on `hub`, at `server`. It starts at each logon from
+/// the user's `Run` key: a task of the Task Scheduler that runs at logon needs an administrator, and Senju must not run
+/// as one.
+pub fn senju_windows(ssh: &Ssh, hub: &str, server: &str) -> Result<Vec<String>, String> {
     let agent = agent();
     let (_, archive, bytes) = fetch(&agent, SENJU, "windows-x64")?;
     let dir = windows_programs("gasho-senju")?;
     unpack(&bytes, &archive.file, &dir)?;
     let program = dir.join(SENJU_WINDOWS);
-    let code = install::pair_code(ssh, &hub.name)?;
-    let server = install::web_url(hub);
+    let code = install::pair_code(ssh, hub)?;
     let registered = ssh::command(&program)
-        .args(["register", "--server", server.as_str(), "--code", code.as_str()])
+        .args(["register", "--server", server, "--code", code.as_str()])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("{} を起動できません: {e}", program.display()))?;
