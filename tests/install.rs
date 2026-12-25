@@ -6,6 +6,8 @@
 //! And the updates of the dashboard (4rtofl/Gasho.Epic#1120): each runs the program's own update on its machine, as
 //! Gasho's screen updates it, and one that fails is that machine's (完了の条件 4). An ssh of the test's own stands in
 //! for the system's: it keeps the script it is given, and answers as a machine would.
+//!
+//! And where the machines register (4rtofl/Gasho.Epic#1496): with gasho-hub, at its own port.
 #![cfg(unix)]
 
 mod common;
@@ -13,8 +15,10 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use gasho_installer::dashboard::Column;
-use gasho_installer::install;
+use gasho_installer::dashboard::{self, Column};
+use gasho_installer::flow::{self, RowId, Target};
+use gasho_installer::hosts::Destination;
+use gasho_installer::install::{self, Ended};
 use gasho_installer::ssh::Ssh;
 use gasho_installer::update::{self, Program};
 
@@ -45,6 +49,15 @@ esac
     }
 }
 
+fn destination(name: &str) -> Destination {
+    Destination {
+        name: name.into(),
+        user: "dev".into(),
+        hostname: format!("{name}.lan"),
+        port: 22,
+    }
+}
+
 #[test]
 fn a_failure_on_one_machine_is_its_own_and_the_others_go_on() {
     let dir = common::folder("install-daemon");
@@ -71,18 +84,71 @@ fn a_machine_whose_services_stop_at_logout_says_so() {
     assert!(warnings[0].contains("loginctl enable-linger"), "{warnings:?}");
 }
 
+/// gasho-web, at 7740, answers a registration with 404: only gasho-hub, at 7742, takes one.
 #[test]
 fn a_daemon_registers_with_a_code_of_the_hub() {
     let dir = common::folder("install-register");
     let ssh = ssh(&dir);
+    let registered = |machine: &str| {
+        let sent = fs::read_to_string(dir.join(format!("{machine}.sh"))).unwrap();
+        assert!(
+            sent.contains("register --server 'http://hub-box.lan:7742' --code 'ABCD-EF23'"),
+            "{sent}"
+        );
+    };
 
-    install::register(&ssh, Some("studio"), "hub-box", "http://hub-box.lan:7740").unwrap();
+    let first_run = flow::Job::Register {
+        machine: 0,
+        destination: destination("studio"),
+        hub: destination("hub-box"),
+    };
+    assert_eq!(install::run(&ssh, &first_run), Ended::Finished(Ok(vec![])));
+    registered("studio");
 
-    let sent = fs::read_to_string(dir.join("studio.sh")).unwrap();
-    assert!(
-        sent.contains("register --server 'http://hub-box.lan:7740' --code 'ABCD-EF23'"),
-        "{sent}"
+    let from_dashboard = dashboard::Job::Register {
+        row: RowId::Machine(0),
+        destination: Some(destination("attic")),
+        hub: destination("hub-box"),
+    };
+    assert_eq!(
+        install::run_dashboard(&ssh, &from_dashboard),
+        dashboard::Ended::Finished(Ok(vec![]))
     );
+    registered("attic");
+}
+
+#[test]
+fn senju_registers_with_a_code_of_the_hub() {
+    let dir = common::folder("install-senju");
+    let ssh = ssh(&dir);
+    let registered = |machine: &str| {
+        let sent = fs::read_to_string(dir.join(format!("{machine}.sh"))).unwrap();
+        assert!(sent.contains("https://gasho.4rtofl.org/senju/install.sh"), "{sent}");
+        assert!(
+            sent.contains("--server 'http://hub-box.lan:7742' --code 'ABCD-EF23'"),
+            "{sent}"
+        );
+    };
+
+    let first_run = flow::Job::Senju {
+        row: RowId::Machine(0),
+        target: Target::Remote(destination("mini")),
+        hub: destination("hub-box"),
+    };
+    assert_eq!(install::run(&ssh, &first_run), Ended::Finished(Ok(vec![])));
+    registered("mini");
+
+    let from_dashboard = dashboard::Job::Install {
+        row: RowId::Machine(0),
+        column: Column::Senju,
+        destination: Some(destination("attic")),
+        hub: Some(destination("hub-box")),
+    };
+    assert_eq!(
+        install::run_dashboard(&ssh, &from_dashboard),
+        dashboard::Ended::Finished(Ok(vec![]))
+    );
+    registered("attic");
 }
 
 #[test]
