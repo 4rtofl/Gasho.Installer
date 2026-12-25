@@ -9,8 +9,7 @@
 //!
 //! - gasho-daemon: `gasho-daemon update <version>`, which has the gasho-daemon running as the service update itself
 //!   (daemon.update) and waits for the new version's trial
-//! - gasho-hub and gasho-web: `service use <version>`, which fetches the version and switches to it on trial, as an
-//!   update does; gasho-hub first, as a new gasho-web may need a new gasho-hub
+//! - gasho-hub: `service use <version>`, which fetches the version and switches to it on trial, as an update does
 //! - Senju: its install.sh without a code, which updates the gasho-senju registered before and keeps its registration
 //!   (a Windows one on this computer: [`release::update_senju_windows`])
 //! - Gasho.GPUI, on this computer: [`release::Gpui::update`]
@@ -36,26 +35,18 @@ pub const INSTALLER_RELEASE_PAGE: &str = "https://github.com/4rtofl/Gasho.Instal
 pub enum Program {
     Hub,
     Daemon,
-    Web,
     Gpui,
     Senju,
 }
 
 impl Program {
-    pub const ALL: [Program; 5] = [
-        Program::Hub,
-        Program::Daemon,
-        Program::Web,
-        Program::Gpui,
-        Program::Senju,
-    ];
+    pub const ALL: [Program; 4] = [Program::Hub, Program::Daemon, Program::Gpui, Program::Senju];
 
     /// Its folder at gasho.4rtofl.org.
     pub fn path(self) -> &'static str {
         match self {
             Program::Hub => "hub",
             Program::Daemon => "daemon",
-            Program::Web => "web",
             Program::Gpui => "gpui",
             Program::Senju => "senju",
         }
@@ -66,7 +57,6 @@ impl Program {
         match self {
             Program::Hub => "gasho-hub",
             Program::Daemon => "gasho-daemon",
-            Program::Web => "gasho-web",
             Program::Gpui => "gasho-gpui",
             Program::Senju => "gasho-senju",
         }
@@ -77,7 +67,7 @@ impl Program {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Latest {
     /// The version of each program's latest release, in the order of [`Program::ALL`], or why it could not be read.
-    pub programs: [Result<String, String>; 5],
+    pub programs: [Result<String, String>; 4],
     /// The installer's release newer than this one, if any, or why its releases could not be read.
     pub installer: Result<Option<String>, String>,
 }

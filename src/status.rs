@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! What is on a machine, read without changing it: what the machine is ([`crate::system`]), the versions of
-//! gasho-hub, gasho-web, gasho-daemon and gasho-senju where their install.sh puts them, and Claude Code, with whether
+//! gasho-hub, gasho-daemon and gasho-senju where their install.sh puts them, and Claude Code, with whether
 //! someone is logged in to it. One ssh connection reads it all ([`SCRIPT`]); this computer runs the same script with
 //! its own sh, but for Windows, which has none, and Gasho.GPUI, whose program says no version.
 
@@ -26,8 +26,6 @@ pub struct Claude {
 pub struct Status {
     pub system: System,
     pub hub: Option<String>,
-    /// gasho-web, which gasho-hub's install.sh puts in after it: the dashboard shows it in gasho-hub's cell.
-    pub web: Option<String>,
     pub daemon: Option<String>,
     /// Gasho.GPUI, read on this computer alone: `Some("")` when it is in and its version is not known (an installer
     /// before the dashboard put it in without one).
@@ -36,8 +34,8 @@ pub struct Status {
     pub claude: Option<Claude>,
 }
 
-/// What reads a machine, with sh: [`crate::system::PROBE`]'s lines, then `key=value` lines of what is on it. gasho-hub,
-/// gasho-web and gasho-daemon are in `~/.local/bin`; gasho-senju too on Linux, and in its app in `/Applications` on
+/// What reads a machine, with sh: [`crate::system::PROBE`]'s lines, then `key=value` lines of what is on it. gasho-hub
+/// and gasho-daemon are in `~/.local/bin`; gasho-senju too on Linux, and in its app in `/Applications` on
 /// macOS (`GASHO_SENJU_APPLICATIONS`, as Senju's install.sh reads it). Claude Code's install.sh puts it in
 /// `~/.local/bin`, and one put in otherwise is looked for on the PATH. Someone is logged in to it when `~/.claude.json`
 /// has their account (`oauthAccount`): macOS keeps the credentials in the Keychain, and Linux also in
@@ -49,7 +47,6 @@ pub const SCRIPT: &str = concat!(
   [ -x "$1" ] && "$1" version </dev/null 2>/dev/null | head -n 1
 }
 echo "hub=$(version "$HOME/.local/bin/gasho-hub")"
-echo "web=$(version "$HOME/.local/bin/gasho-web")"
 echo "daemon=$(version "$HOME/.local/bin/gasho-daemon")"
 case "$kernel" in
   Darwin) senju="${GASHO_SENJU_APPLICATIONS:-/Applications}/Gasho Senju.app/Contents/MacOS/gasho-senju" ;;
@@ -81,7 +78,7 @@ pub fn parse(succeeded: bool, stdout: &str, stderr: &str) -> Result<Status, Stri
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
-    // gasho-senju says `gasho-senju 1.2.0`; gasho-hub, gasho-web and gasho-daemon say their version alone.
+    // gasho-senju says `gasho-senju 1.2.0`; gasho-hub and gasho-daemon say their version alone.
     let version = |key: &str| {
         value(key)
             .and_then(|said| said.split_whitespace().last())
@@ -98,7 +95,6 @@ pub fn parse(succeeded: bool, stdout: &str, stderr: &str) -> Result<Status, Stri
     Ok(Status {
         system,
         hub: version("hub"),
-        web: version("web"),
         daemon: version("daemon"),
         gpui: None,
         senju: version("senju"),
@@ -123,7 +119,6 @@ pub fn read_here() -> Result<Status, String> {
         Status {
             system: here,
             hub: None,
-            web: None,
             daemon: None,
             gpui: None,
             senju: release::senju_windows_version(),
