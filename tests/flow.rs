@@ -4,8 +4,11 @@
 
 //! 完了の条件 4 and 5, in the rows the steps show: a failure on one machine shows on its row while the work on the
 //! others goes on, and a Windows machine is not a row of 1 (Daemon) or 2 (Hub).
+//!
+//! And those of this computer in 1 and 2 (4rtofl/Gasho.Epic#1190): its row, whose work goes on it without ssh (1), and
+//! whose gasho-hub the others register with (2, as far as the work it starts), and what it says on Windows (3).
 
-use gasho_installer::flow::{Action, Flow, Job, RowId, Step, Tone};
+use gasho_installer::flow::{Action, Flow, Job, Row, RowId, Step, Target, Tone};
 use gasho_installer::hosts::Destination;
 use gasho_installer::system::{self, Os, System};
 
@@ -60,19 +63,22 @@ fn names(flow: &Flow, step: Step) -> Vec<String> {
     flow.rows(step).into_iter().map(|row| row.name).collect()
 }
 
-fn action(flow: &Flow, step: Step, machine: usize) -> Action {
-    let rows = flow.rows(step);
-    rows.into_iter()
+fn row(flow: &Flow, step: Step, machine: usize) -> Row {
+    flow.rows(step)
+        .into_iter()
         .find(|row| row.id == RowId::Machine(machine))
         .unwrap()
-        .action
+}
+
+fn action(flow: &Flow, step: Step, machine: usize) -> Action {
+    row(flow, step, machine).action
 }
 
 #[test]
 fn a_windows_machine_is_not_a_row_of_daemon_or_hub() {
     let flow = connected(&[("studio", linux()), ("winbox", windows())]);
-    assert_eq!(names(&flow, Step::Daemon), ["studio"]);
-    assert_eq!(names(&flow, Step::Hub), ["studio"]);
+    assert_eq!(names(&flow, Step::Daemon), ["このコンピューター", "studio"]);
+    assert_eq!(names(&flow, Step::Hub), ["このコンピューター", "studio"]);
     assert_eq!(flow.left_out(Step::Daemon), ["winbox"]);
     // Senju says why it does not go on it.
     assert!(matches!(action(&flow, Step::Senju, 1), Action::Unavailable(_)));
@@ -106,15 +112,15 @@ fn a_failure_on_one_machine_shows_on_its_row_and_the_others_go_on() {
     let next = flow.finished(&studio, Err("curl: (22) The requested URL returned error: 404".into()));
     assert!(next.is_empty());
 
-    let rows = flow.rows(Step::Daemon);
-    assert_eq!(rows[0].action, Action::Retry);
+    let failed = row(&flow, Step::Daemon, 0);
+    assert_eq!(failed.action, Action::Retry);
     assert!(
-        rows[0]
+        failed
             .lines
             .iter()
             .any(|line| line.tone == Tone::Error && line.text.contains("404"))
     );
-    assert_eq!(rows[1].action, Action::Installing);
+    assert_eq!(action(&flow, Step::Daemon, 1), Action::Installing);
     assert!(!flow.ready(Step::Daemon));
 
     flow.finished(&gpu_box, Ok(vec![]));
@@ -137,14 +143,19 @@ fn a_registration_failing_on_one_machine_leaves_the_others_registering() {
     assert_eq!(registers.len(), 2);
     flow.finished(&registers[0], Err("could not register".into()));
 
-    let rows = flow.rows(Step::Hub);
-    assert!(rows[0].lines.iter().any(|line| line.tone == Tone::Error));
-    assert!(rows[1].lines.iter().any(|line| line.tone == Tone::Muted));
-    assert!(rows[1].lines.iter().all(|line| line.tone != Tone::Error));
+    assert!(
+        row(&flow, Step::Hub, 0)
+            .lines
+            .iter()
+            .any(|line| line.tone == Tone::Error)
+    );
+    let registering = row(&flow, Step::Hub, 1);
+    assert!(registering.lines.iter().any(|line| line.tone == Tone::Muted));
+    assert!(registering.lines.iter().all(|line| line.tone != Tone::Error));
 
     flow.finished(&registers[1], Ok(vec![]));
     assert!(
-        flow.rows(Step::Hub)[1]
+        row(&flow, Step::Hub, 1)
             .lines
             .iter()
             .any(|line| line.tone == Tone::Success)
@@ -164,5 +175,99 @@ fn the_dashboard_keeps_the_machines_ssh_reached_and_the_one_the_hub_went_on() {
     flow.finished(&hub, Ok(vec![]));
 
     assert_eq!(flow.reached(), ["studio", "gpu-box"]);
-    assert_eq!(flow.hub().map(|hub| hub.name.as_str()), Some("studio"));
+    assert_eq!(flow.hub(), Some(Target::Remote(destination("studio"))));
+}
+
+#[test]
+fn this_computer_takes_gasho_daemon_and_gasho_hub_and_the_others_register_with_its_hub() {
+    let mut flow = connected(&[("studio", linux())]);
+    // 1 and 2 start with this computer, which needs no 「接続する」.
+    for step in [Step::Daemon, Step::Hub] {
+        let here = &flow.rows(step)[0];
+        assert_eq!((here.id, here.here), (RowId::Here, true));
+        assert_eq!(here.action, Action::Install);
+    }
+
+    // Its work goes on this computer, not on a destination of ssh's.
+    let here = flow.install(Step::Daemon, RowId::Here).unwrap();
+    assert_eq!(
+        here,
+        Job::Daemon {
+            row: RowId::Here,
+            target: Target::Here
+        }
+    );
+    let studio = flow.install(Step::Daemon, RowId::Machine(0)).unwrap();
+    // No gasho-hub yet to register with.
+    assert!(flow.finished(&here, Ok(vec![])).is_empty());
+    assert!(flow.finished(&studio, Ok(vec![])).is_empty());
+    assert!(flow.ready(Step::Daemon));
+
+    let hub = flow.install(Step::Hub, RowId::Here).unwrap();
+    assert_eq!(
+        hub,
+        Job::Hub {
+            row: RowId::Here,
+            target: Target::Here
+        }
+    );
+    // gasho-hub goes on one machine only.
+    assert_eq!(action(&flow, Step::Hub, 0), Action::Locked);
+
+    // Both gasho-daemons register with the gasho-hub on this computer.
+    let registers = flow.finished(&hub, Ok(vec![]));
+    assert_eq!(
+        registers,
+        [
+            Job::Register {
+                row: RowId::Here,
+                target: Target::Here,
+                hub: Target::Here
+            },
+            Job::Register {
+                row: RowId::Machine(0),
+                target: Target::Remote(destination("studio")),
+                hub: Target::Here
+            },
+        ]
+    );
+    for register in &registers {
+        flow.finished(register, Ok(vec![]));
+    }
+    assert_eq!(flow.hub(), Some(Target::Here));
+    assert!(flow.ready(Step::Hub));
+
+    // Gasho.GPUI and Senju register with it too.
+    assert_eq!(
+        flow.install(Step::Desktop, RowId::Here),
+        Some(Job::Gpui { hub: Target::Here })
+    );
+    assert_eq!(
+        flow.install(Step::Senju, RowId::Here),
+        Some(Job::Senju {
+            row: RowId::Here,
+            target: Target::Here,
+            hub: Target::Here
+        })
+    );
+}
+
+#[test]
+fn on_windows_this_computer_says_gasho_daemon_and_gasho_hub_do_not_go_on_it() {
+    let mut flow = Flow::new(windows());
+    let studio = flow.add(destination("studio"));
+    flow.connect(studio);
+    flow.probed(studio, Ok(linux()));
+
+    for (step, program) in [(Step::Daemon, "gasho-daemon"), (Step::Hub, "gasho-hub")] {
+        let rows = flow.rows(step);
+        assert_eq!(rows[0].id, RowId::Here);
+        let Action::Unavailable(why) = &rows[0].action else {
+            panic!("this computer's row of {step:?}: {:?}", rows[0].action);
+        };
+        assert!(why.contains("Windows") && why.contains(program), "{why}");
+        assert!(flow.install(step, RowId::Here).is_none());
+        // The machines go on.
+        assert_eq!(action(&flow, step, 0), Action::Install);
+    }
 }

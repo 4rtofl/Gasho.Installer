@@ -112,7 +112,7 @@ impl.Bind(ref.component("title")) {
 
 ael.Component("install") {
     title = "マシンでの仕事"
-    statement = "流れと表の Job を、ssh でマシンの sh に流す台本にして走らせ、それぞれの終わりを返す。"
+    statement = "流れと表の Job を、ssh でマシンの sh に（このコンピューターは手元の sh に）流す台本にして走らせ、それぞれの終わりを返す。"
     description = "install.sh は、流す前にファイルに落とす（curl … | sh は、落とせなかったときに空の台本を流して成功してしまう）。"
     parent = ref.component("library")
     satisfies = [ref.requirement("first_run_installs_gasho"), ref.requirement("dashboard_keeps_machines_current")]

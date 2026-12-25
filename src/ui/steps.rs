@@ -106,14 +106,14 @@ pub(super) fn render(installer: &Installer, step: Step, cx: &Context<Installer>)
 /// The rows of 1, 2 and 4.
 fn machines(installer: &Installer, step: Step, theme: &Theme, cx: &Context<Installer>) -> Div {
     let rows = installer.flow.rows(step);
-    let empty = if !rows.is_empty() {
-        None
-    } else if installer.listing {
-        Some("接続したことのある SSH の行き先を探しています")
-    } else if step == Step::Daemon {
-        Some("~/.ssh/config と known_hosts に、接続したことのあるサーバーがありません。＋ から足してください。")
-    } else {
-        Some("先に Daemon で、サーバーを足してください。")
+    // This computer is always a row: what is said here is of the SSH destinations, under it.
+    let empty = match step {
+        Step::Daemon if rows.iter().any(|row| !row.here) => None,
+        Step::Daemon if installer.listing => Some("接続したことのある SSH の行き先を探しています"),
+        Step::Daemon => Some(
+            "~/.ssh/config と known_hosts に、接続したことのあるサーバーがありません。ほかのサーバーに入れるときは、＋ から足してください。",
+        ),
+        _ => None,
     };
     let left_out = installer.flow.left_out(step);
     let list = div()
@@ -132,6 +132,8 @@ fn machines(installer: &Installer, step: Step, theme: &Theme, cx: &Context<Insta
         .when_some(empty, |list, empty| {
             list.child(
                 div()
+                    .border_t_1()
+                    .border_color(theme.border)
                     .px(px(16.))
                     .py(px(20.))
                     .text_size(px(13.))
@@ -147,11 +149,7 @@ fn machines(installer: &Installer, step: Step, theme: &Theme, cx: &Context<Insta
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(if step == Step::Senju {
-                    "機器"
-                } else {
-                    "サーバー"
-                }))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child("機器"))
                 .when(step == Step::Daemon, |title| {
                     title.child(
                         Button::new("add-open")
@@ -511,7 +509,7 @@ fn description(step: Step) -> &'static [&'static str] {
             "Daemon は Coding Agent を制御する常駐アプリケーションです。Claude Code などの Coding Agent が実際に動作する機器を選択してください。",
         ],
         Step::Hub => &[
-            "Hub は、各サーバーの Daemon をまとめ、GPUI やスマートフォンからの接続を受けるサーバーアプリケーションです。Hub を入れるサーバーを 1 台選択してください。Hub は 1 台にだけ入れられます。",
+            "Hub は、各機器の Daemon をまとめ、GPUI やスマートフォンからの接続を受けるサーバーアプリケーションです。Hub を入れる機器を 1 台選択してください。Hub は 1 台にだけ入れられます。",
         ],
         Step::Desktop => &[
             "Gasho は、GPUI で構築された軽量なマルチプラットフォームネイティブアプリケーションです。",
