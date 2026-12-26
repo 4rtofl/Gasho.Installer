@@ -35,7 +35,7 @@ SPDX-License-Identifier: MPL-2.0
 </p>
 
 <p align="center">
-  <img src="./assets/readme/hero-ja.webp" width="100%" alt="Gasho Installer のダッシュボードで、3 台のマシンに入っている Hub・Daemon・Desktop アプリ・Senju・Claude Code のバージョンを一覧しているイメージ" />
+  <img src="./assets/readme/hero.webp" width="100%" alt="Gasho Installer のダッシュボードで、3 台のマシンに入っている Hub・Daemon・Desktop アプリ・Senju・Claude Code のバージョンを一覧しているイメージ" />
   <br />
   <sub>画面はイメージです。実際の表示とは異なります。</sub>
 </p>
