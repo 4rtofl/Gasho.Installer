@@ -35,7 +35,7 @@ SPDX-License-Identifier: MPL-2.0
 </p>
 
 <p align="center">
-  <img src="./assets/readme/hero-en.webp" width="100%" alt="Illustration of the Gasho Installer dashboard listing the versions of Hub, Daemon, the desktop app, Senju, and Claude Code on three machines" />
+  <img src="./assets/readme/hero.webp" width="100%" alt="Illustration of the Gasho Installer dashboard listing the versions of Hub, Daemon, the desktop app, Senju, and Claude Code on three machines" />
   <br />
   <sub>Illustration only; the actual screen differs. The installer's interface is currently in Japanese.</sub>
 </p>
