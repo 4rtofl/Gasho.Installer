@@ -60,7 +60,7 @@ gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed
 - エージェントは、コードや `.ael/` を触る前に、スキル ael-understand（`.claude/skills/` と `.agents/skills/`）で読みます。コードを変えるときは ael-code、`.ael/` を変えるときは ael-edit に従います。禁じた依存を破るコードは、`.ael/` を曲げて通さず、PR で知らせます
 - 手元の機械では `ael` を動かしません（入れるかは利用者が決める）。スキルの `ael map`・`ael contract` などは、`.ael/*.k` を読んで代え、確かめは CI に任せます。落ちたら `gh run view <run の ID> -R 4rtofl/Gasho.Installer --log-failed` で読んで直します
 - 版は `.github/workflows/ci.yml` の `AEL_VERSION` の 1 か所にあります。job は、リリースの `ael-x86_64-unknown-linux-gnu.tar.gz` を `SHA256SUMS` で確かめてから使い、合わなければ落ちます
-- PR では `ael diff --base origin/<base> --fail-on-breaking HEAD`（base に `.ael/kcl.mod` が無い、初めて `.ael/` を入れる PR では、`--fail-on-breaking` を付けずに表示だけ）と `ael check --allow-spec-edit --incremental --base origin/<base> --strict`、main への push では `ael check --strict` を流します
+- PR では `ael diff --base HEAD^1 --fail-on-breaking HEAD`（base に `.ael/kcl.mod` が無い、初めて `.ael/` を入れる PR では、`--fail-on-breaking` を付けずに表示だけ）と `ael check --allow-spec-edit --incremental --base HEAD^1 --strict`、main への push では `ael check --strict` を流します。`HEAD^1` は、checkout した PR のマージのコミットの 1 つめの親で、そのマージを作ったときの base です。base のブランチの今の先端とは比べないので、CI を待つあいだに base が進んでも、結果は変わりません
 
 ### pins を受け取る
 
@@ -76,13 +76,13 @@ cp "$TMPDIR/ael-pins/ael.pins" .ael/ael.pins
 
 ## リリース
 
-リリースの決まり（Gasho.Epic の main の gitlink からだけ出すこと、版の系列）は [Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) に、動きの細かいところは [README の「リリース」](README.md#リリース)にあります。ここには、このリポジトリで要るものを書きます。
+リリースの決まり（Gasho.Epic の main の gitlink からだけ出すこと、版の系列）は [Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) に、動きの細かいところは [docs/release.md の「リリース」](docs/release.md#リリース)にあります。ここには、このリポジトリで要るものを書きます。
 
 - タグ：`installer-v<版>`（例：`installer-v1.107.0`）。`scripts/release.ts` が gitlink のコミットに打ち、タグだけを push します。手で打たず、版も手で上げません
 - 成果物：`gasho-installer-darwin-arm64.zip`（`Gasho Installer.app`）・`gasho-installer-linux-x64.tar.gz`（`gasho-installer`）・`gasho-installer-windows-x64.zip`（`gasho-installer.exe`）・`manifest.json`、それぞれの attestation
 - 起動：4rtofl/Gasho.Epic の Worker（`infra/release-trigger`）が、15 分ごとに `release.yml` を `workflow_dispatch` で起動します（Gasho.Senju と同じ Cron）。手でも起動できます
 - 公開の前に、3 つの OS のランナーで、展開して開き、ウィンドウが開くことを確かめます（`open (<machine>)`。`scripts/open.ts`）
-- Actions の secret（macOS の署名と公証。gasho-daemon・gasho-hub・gasho-senju と同じもの。1 つでも無いと macOS の job が落ち、リリースは出ない）：`APPLE_DEVELOPER_ID_P12`・`APPLE_DEVELOPER_ID_PASSWORD`・`APPLE_TEAM_ID`・`APPLE_NOTARY_KEY`・`APPLE_NOTARY_KEY_ID`・`APPLE_NOTARY_ISSUER_ID`。中身は [README の「macOS の署名と公証の secret」](README.md#macos-の署名と公証の-secret)にあります
+- Actions の secret（macOS の署名と公証。gasho-daemon・gasho-hub・gasho-senju と同じもの。1 つでも無いと macOS の job が落ち、リリースは出ない）：`APPLE_DEVELOPER_ID_P12`・`APPLE_DEVELOPER_ID_PASSWORD`・`APPLE_TEAM_ID`・`APPLE_NOTARY_KEY`・`APPLE_NOTARY_KEY_ID`・`APPLE_NOTARY_ISSUER_ID`。中身は [docs/release.md の「macOS の署名と公証の secret」](docs/release.md#macos-の署名と公証の-secret)にあります
 - Actions の変数：`INSTALLER_PRERELEASE`（`true` の間は pre-release として公開する）
 - Windows のものは署名しません（Gasho.GPUI と同じ。[4rtofl/Gasho.Epic#998](https://github.com/4rtofl/Gasho.Epic/issues/998)）
 - Beta のチャネルにだけ出します。Stable（Gasho.Epic の `stable.json`）には、まだ入れません

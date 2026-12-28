@@ -130,27 +130,23 @@ jobs:
           tar -xzf "$archive" ael
           echo "$dir" >> "$GITHUB_PATH"
           "$dir/ael" --version
+      # A pull request's checkout is its merge commit, whose first parent (HEAD^1) is the base that merge was made on:
+      # ael diff and ael check compare with it, not with the base branch's tip, which may move on while the run waits.
       - name: ael diff (pull request)
         if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
-          git merge-base --is-ancestor "origin/$BASE" HEAD
           # A base without .ael/ (the pull request that first brings it in) makes --fail-on-breaking always fail, as
           # it counts what kcl.mod's `[ael] ignore` names as added ignore patterns: there the diff is only shown, and
           # whether the first spec is accepted is decided by the review of the Epic's PR, by a person.
-          if git cat-file -e "origin/$BASE:.ael/kcl.mod" 2>/dev/null; then
-            ael diff --base "origin/$BASE" --fail-on-breaking HEAD
+          if git cat-file -e "HEAD^1:.ael/kcl.mod" 2>/dev/null; then
+            ael diff --base "HEAD^1" --fail-on-breaking HEAD
           else
-            ael diff --base "origin/$BASE" HEAD
+            ael diff --base "HEAD^1" HEAD
           fi
       - name: ael check (pull request)
         if: ${{ !cancelled() && steps.install.outcome == 'success' && github.event_name == 'pull_request' }}
-        env:
-          BASE: ${{ github.base_ref }}
-        run: ael check --allow-spec-edit --incremental --base "origin/$BASE" --strict < /dev/null
+        run: ael check --allow-spec-edit --incremental --base "HEAD^1" --strict < /dev/null
       - name: ael check (main)
         if: github.event_name == 'push'
         run: ael check --strict < /dev/null

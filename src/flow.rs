@@ -210,7 +210,7 @@ pub enum Job {
         machine: usize,
         destination: Destination,
     },
-    /// gasho-hub and gasho-web.
+    /// gasho-hub.
     Hub {
         machine: usize,
         destination: Destination,
