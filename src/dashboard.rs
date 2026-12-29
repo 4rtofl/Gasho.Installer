@@ -14,7 +14,7 @@
 
 use std::collections::VecDeque;
 
-use crate::flow::{self, Line, RowId, Tone, Work};
+use crate::flow::{self, Line, RowId, Target, Tone, Work};
 use crate::hosts::{AddError, Destination};
 use crate::status::Status;
 use crate::system::{Os, System};
@@ -128,18 +128,18 @@ pub enum Job {
         row: RowId,
         destination: Option<Destination>,
     },
-    /// 「インストール」: `hub` is the machine gasho-hub is on, which Gasho.GPUI and Senju register with.
+    /// 「インストール」: `hub` is where gasho-hub is, which Gasho.GPUI and Senju register with.
     Install {
         row: RowId,
         column: Column,
         destination: Option<Destination>,
-        hub: Option<Destination>,
+        hub: Option<Target>,
     },
     /// Registers the machine's gasho-daemon with a code of `gasho-hub pair`.
     Register {
         row: RowId,
         destination: Option<Destination>,
-        hub: Destination,
+        hub: Target,
     },
     /// 「更新を調べる」: reads the latest releases.
     Check,
@@ -270,6 +270,13 @@ impl Machine {
 
     fn here(&self) -> bool {
         self.destination.is_none()
+    }
+
+    fn target(&self) -> Target {
+        match &self.destination {
+            None => Target::Here,
+            Some(destination) => Target::Remote(destination.clone()),
+        }
     }
 
     /// What `column` shows of the machine whose `status` was read, with the latest releases if they were read.
@@ -465,19 +472,20 @@ impl Dashboard {
         }
     }
 
-    /// The machine gasho-hub is on: the one kept, else the first read with gasho-hub on it.
-    pub fn hub(&self) -> Option<&Destination> {
-        let destinations = || self.machines.iter().filter_map(|m| m.destination.as_ref());
-        let kept = self
-            .kept_hub
-            .as_ref()
-            .and_then(|kept| destinations().find(|d| &d.name == kept));
-        kept.or_else(|| {
+    /// Where gasho-hub is: the machine kept, else the first row read with gasho-hub on it, this computer's first. One
+    /// put on this computer is not kept: this computer's row finds it.
+    pub fn hub(&self) -> Option<Target> {
+        let kept = self.kept_hub.as_ref().and_then(|kept| {
             self.machines
                 .iter()
+                .find(|m| m.destination.as_ref().is_some_and(|d| &d.name == kept))
+        });
+        kept.or_else(|| {
+            std::iter::once(&self.this)
+                .chain(&self.machines)
                 .find(|m| m.status.as_ref().is_some_and(|status| status.hub.is_some()))
-                .and_then(|m| m.destination.as_ref())
         })
+        .map(Machine::target)
     }
 
     /// Reads `row` again; one being read is read once more after.
@@ -547,7 +555,7 @@ impl Dashboard {
 
     /// 「インストール」 of `column` on `row`: the job to run, if the cell has that button.
     pub fn press(&mut self, row: RowId, column: Column) -> Option<Job> {
-        let hub = self.hub().cloned();
+        let hub = self.hub();
         if self.cell_of(row, column)? != Cell::Install {
             return None;
         }
@@ -723,7 +731,7 @@ impl Dashboard {
     /// How `job` ended. Returns the jobs its end starts: the registration of a gasho-daemon put in, and a read of the
     /// row once its work is done.
     pub fn finished(&mut self, job: &Job, ended: Ended) -> Vec<Job> {
-        let hub = self.hub().cloned();
+        let hub = self.hub();
         let row = match (job, ended) {
             (Job::Read { row, .. }, Ended::Read(result)) => {
                 let Some(m) = self.machine_mut(*row) else {

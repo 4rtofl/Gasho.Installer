@@ -40,7 +40,7 @@ SPDX-License-Identifier: MPL-2.0
   <sub>画面はイメージです。実際の表示とは異なります。</sub>
 </p>
 
-**Gasho Installer** は、AI コーディングエージェントを並行して動かすアプリ [Gasho](https://github.com/4rtofl/Gasho.GPUI) を導入するためのデスクトップアプリです。手元のパソコンにはアプリを、SSH でつながるマシンにはサーバー（`gasho-hub`）と `gasho-daemon` を入れます。macOS・Windows・Linux で動作します。
+**Gasho Installer** は、AI コーディングエージェントを並行して動かすアプリ [Gasho](https://github.com/4rtofl/Gasho.GPUI) を導入するためのデスクトップアプリです。手元のパソコンにはアプリを、手元のパソコンか SSH でつながるマシンにはサーバー（`gasho-hub`）と `gasho-daemon` を入れます。macOS・Windows・Linux で動作します。
 
 > [!NOTE]
 > 現在は Beta チャネルで配布しています。
@@ -70,7 +70,7 @@ Linux で必要なライブラリは [docs/development.md の「入れ方」](./
 
 ### 事前準備：SSH の鍵で接続できるようにする
 
-Daemon と Hub は、SSH でつながる Mac か Linux のマシンに入れます。インストーラーは、パソコンに入っている `ssh` コマンドを使い、ssh-agent と `~/.ssh/config` の鍵で接続します。パスワードは入力できません。
+Daemon と Hub は、手元の Mac か Linux のパソコンか、SSH でつながる Mac か Linux のマシンに入れます。手元のパソコンだけに入れるなら、この準備は要りません。SSH でつながるマシンには、パソコンに入っている `ssh` コマンドで、ssh-agent と `~/.ssh/config` の鍵を使って接続します。パスワードは入力できません。
 
 導入先のマシンには、先にターミナルから一度接続しておいてください。インストーラーで選べるのは、一度接続したことのあるマシンだけです。
 
@@ -84,8 +84,8 @@ ssh user@host
 
 | ステップ | 入れるもの | 入れる先 |
 | --- | --- | --- |
-| **1. Daemon** | エージェントを制御する常駐プログラム `gasho-daemon` | SSH でつながる Mac か Linux（複数台可） |
-| **2. Hub** | 各マシンの Daemon をまとめ、アプリからの接続を受けるサーバー `gasho-hub` | SSH でつながる Mac か Linux 1 台 |
+| **1. Daemon** | エージェントを制御する常駐プログラム `gasho-daemon` | 手元のパソコンか、SSH でつながる Mac か Linux（複数台可） |
+| **2. Hub** | 各マシンの Daemon をまとめ、アプリからの接続を受けるサーバー `gasho-hub` | 手元のパソコンか、SSH でつながる Mac か Linux の 1 台 |
 | **3. Desktop** | Gasho のデスクトップアプリ | インストーラーを開いているパソコン |
 | **4. Senju**（Beta） | エージェントの求めに応じて画面を操作する常駐アプリ | 画面を操作させるマシン。入れずに完了することもできます |
 

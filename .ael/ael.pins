@@ -19,12 +19,12 @@
         "tests::flow::a_failure_on_one_machine_shows_on_its_row_and_the_others_go_on": {
           "file": "tests/flow.rs",
           "signature_hash": "786e236cbbcdb7df6a5a16cdb7000efa1a12e42d6807fafb658810ec932c0484",
-          "body_hash": "def94c887e6893803e7550e7e3e7e15620b5b5fcfac2cd1d0e474ee2da1e8f40"
+          "body_hash": "96055e29ba8b8da46f195a41fdd5aa8e9eb934db208a2276f8254e3cef344c2e"
         },
         "tests::flow::a_registration_failing_on_one_machine_leaves_the_others_registering": {
           "file": "tests/flow.rs",
           "signature_hash": "43c05a8df57196c59d8dd8daa77b92a7c96e4c1688eeea614f5aa222c4b667c3",
-          "body_hash": "f64e54895150068975433d93362aa3b070801eddb0f29c227b1a5aecb24fa57d"
+          "body_hash": "d65fc7ad0dec9dd316641ddd6a7cab86d4336189aaa56996697b12a4e55c59a1"
         },
         "tests::install::a_failure_on_one_machine_is_its_own_and_the_others_go_on": {
           "file": "tests/install.rs",
@@ -89,7 +89,12 @@
         "tests::flow::a_windows_machine_is_not_a_row_of_daemon_or_hub": {
           "file": "tests/flow.rs",
           "signature_hash": "b4c56d9287b1452147b7602db32db15f89d4220aceff36fa4188a5ac30d985a2",
-          "body_hash": "b1da3f2205b3abc3f0c1e919b322b957d8b204c245da79d59502491bc0192ca2"
+          "body_hash": "0f2c9b7a7bf9af7b9789b7d8a0cabb356d2d747806e4c7272b41f3da075710a1"
+        },
+        "tests::flow::on_windows_this_computer_says_gasho_daemon_and_gasho_hub_do_not_go_on_it": {
+          "file": "tests/flow.rs",
+          "signature_hash": "3b4a0c2e89c3b936640047372f54118946cdc9c7d385477d38a0fb4f2ceca4c7",
+          "body_hash": "22302378b6481376fdaf2c26de4aa95963c1c62484f10c6d8f86c8633590db29"
         }
       }
     }

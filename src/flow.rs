@@ -6,6 +6,9 @@
 //! a step can be left. [`Flow`] keeps what each machine has; the program runs the [`Job`]s it hands out
 //! ([`crate::install::run`]), each on a thread of its own, and tells it how each ended. A job's end changes its own
 //! machine's row alone, so a failure on one machine leaves the work on the others going.
+//!
+//! This computer is the first row of 1, 2 and 4: its work runs with its own sh, without ssh, and the others register
+//! with a gasho-hub put on it.
 
 use crate::hosts::Destination;
 use crate::state::Saved;
@@ -13,6 +16,9 @@ use crate::system::{Os, System};
 
 /// What a row says of a machine whose OS or CPU Gasho has no release for.
 const UNSUPPORTED: &str = "この機器の OS と CPU には入れられません";
+/// What this computer's rows of 1 and 2 say when it is Windows, which gasho-daemon and gasho-hub are not made for.
+const WINDOWS_DAEMON: &str = "Windows 向けの gasho-daemon はありません";
+const WINDOWS_HUB: &str = "Windows 向けの gasho-hub はありません";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -97,11 +103,9 @@ pub enum Link {
     Failed(String),
 }
 
-/// A machine of the SSH destinations, and what is on it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Machine {
-    pub destination: Destination,
-    pub link: Link,
+/// What goes on a machine, or on this computer, in steps 1, 2 and 4, and where each stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Works {
     pub daemon: Work,
     pub hub: Work,
     /// The registration of its gasho-daemon with gasho-hub.
@@ -109,15 +113,20 @@ pub struct Machine {
     pub senju: Work,
 }
 
+/// A machine of the SSH destinations, and what is on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Machine {
+    pub destination: Destination,
+    pub link: Link,
+    pub work: Works,
+}
+
 impl Machine {
     fn new(destination: Destination) -> Machine {
         Machine {
             destination,
             link: Link::default(),
-            daemon: Work::default(),
-            hub: Work::default(),
-            register: Work::default(),
-            senju: Work::default(),
+            work: Works::default(),
         }
     }
 
@@ -191,14 +200,25 @@ pub struct Row {
     pub lines: Vec<Line>,
 }
 
-/// Where Senju goes.
+/// This computer, or a machine of the SSH destinations: where a piece of work goes, and where gasho-hub is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Here,
     Remote(Destination),
 }
 
-/// A piece of work a press (or another job's end) starts. `hub` is the machine gasho-hub is on.
+impl Target {
+    /// The name ssh is given for the machine, `None` for this computer: what the work on a machine takes
+    /// ([`crate::install`]).
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Target::Here => None,
+            Target::Remote(destination) => Some(&destination.name),
+        }
+    }
+}
+
+/// A piece of work a press (or another job's end) starts: `target` is where it goes, `hub` where gasho-hub is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
     /// 「接続する」: reads what the machine is.
@@ -207,28 +227,28 @@ pub enum Job {
         destination: Destination,
     },
     Daemon {
-        machine: usize,
-        destination: Destination,
+        row: RowId,
+        target: Target,
     },
     /// gasho-hub.
     Hub {
-        machine: usize,
-        destination: Destination,
+        row: RowId,
+        target: Target,
     },
-    /// Registers the machine's gasho-daemon with a code of `gasho-hub pair`.
+    /// Registers the gasho-daemon of `target` with a code of `gasho-hub pair`.
     Register {
-        machine: usize,
-        destination: Destination,
-        hub: Destination,
+        row: RowId,
+        target: Target,
+        hub: Target,
     },
     /// Gasho.GPUI on this computer, registered with gasho-hub.
     Gpui {
-        hub: Destination,
+        hub: Target,
     },
     Senju {
         row: RowId,
         target: Target,
-        hub: Destination,
+        hub: Target,
     },
 }
 
@@ -237,11 +257,11 @@ pub enum Job {
 pub struct Flow {
     /// This computer.
     pub here: System,
+    /// What goes on this computer in steps 1, 2 and 4.
+    pub this: Works,
     pub machines: Vec<Machine>,
     /// Gasho.GPUI on this computer.
     pub gpui: Work,
-    /// Senju on this computer.
-    pub senju_here: Work,
 }
 
 /// The system of a connected machine, or the action of one that is not.
@@ -275,8 +295,8 @@ fn work_action(work: &Work) -> (Action, Vec<Line>) {
     }
 }
 
-fn register_lines(machine: &Machine) -> Vec<Line> {
-    match &machine.register {
+fn register_lines(work: &Works) -> Vec<Line> {
+    match &work.register {
         Work::Idle => Vec::new(),
         Work::Running => vec![Line::new(Tone::Muted, "Gasho サーバーに登録しています")],
         Work::Done(_) => vec![Line::new(Tone::Success, "Gasho サーバーに登録しました")],
@@ -303,9 +323,9 @@ impl Flow {
     pub fn new(here: System) -> Flow {
         Flow {
             here,
+            this: Works::default(),
             machines: Vec::new(),
             gpui: Work::default(),
-            senju_here: Work::default(),
         }
     }
 
@@ -322,16 +342,47 @@ impl Flow {
         self.machines.len() - 1
     }
 
-    /// The machine gasho-hub is going on or went on: there is one at most.
-    pub fn hub_machine(&self) -> Option<usize> {
-        self.machines
-            .iter()
-            .position(|m| matches!(m.hub, Work::Running | Work::Done(_)))
+    /// The rows of 1 and 2: this computer's first.
+    fn ids(&self) -> impl Iterator<Item = RowId> {
+        std::iter::once(RowId::Here).chain((0..self.machines.len()).map(RowId::Machine))
     }
 
-    /// The machine gasho-hub went on, once it is in.
-    pub fn hub(&self) -> Option<&Destination> {
-        self.machines.iter().find(|m| m.hub.is_done()).map(|m| &m.destination)
+    fn works(&self, row: RowId) -> Option<&Works> {
+        match row {
+            RowId::Here => Some(&self.this),
+            RowId::Machine(at) => self.machines.get(at).map(|m| &m.work),
+        }
+    }
+
+    fn works_mut(&mut self, row: RowId) -> Option<&mut Works> {
+        match row {
+            RowId::Here => Some(&mut self.this),
+            RowId::Machine(at) => self.machines.get_mut(at).map(|m| &mut m.work),
+        }
+    }
+
+    /// Where `row`'s work goes.
+    fn target(&self, row: RowId) -> Option<Target> {
+        match row {
+            RowId::Here => Some(Target::Here),
+            RowId::Machine(at) => Some(Target::Remote(self.machines.get(at)?.destination.clone())),
+        }
+    }
+
+    /// The row gasho-hub is going on or went on: there is one at most.
+    fn hub_machine(&self) -> Option<RowId> {
+        self.ids().find(|&row| {
+            self.works(row)
+                .is_some_and(|w| matches!(w.hub, Work::Running | Work::Done(_)))
+        })
+    }
+
+    /// Where gasho-hub went, once it is in.
+    pub fn hub(&self) -> Option<Target> {
+        let row = self
+            .ids()
+            .find(|&row| self.works(row).is_some_and(|w| w.hub.is_done()))?;
+        self.target(row)
     }
 
     /// The machines ssh reached (「接続する」 read what they are), by the names ssh is given: what the dashboard keeps
@@ -345,7 +396,7 @@ impl Flow {
     }
 
     /// The machines a step leaves out of its rows: Windows ones from 1 and 2, as gasho-daemon and gasho-hub are not
-    /// made for it.
+    /// made for it. This computer stays in them, and says why it does not take them.
     pub fn left_out(&self, step: Step) -> Vec<String> {
         match step {
             Step::Daemon | Step::Hub => self
@@ -361,13 +412,19 @@ impl Flow {
     pub fn rows(&self, step: Step) -> Vec<Row> {
         let machines = self.machines.iter().enumerate();
         match step {
-            Step::Daemon => machines
-                .filter(|(_, m)| !m.is_windows())
-                .map(|(at, m)| self.daemon_row(at, m))
+            Step::Daemon => std::iter::once(self.daemon_row(RowId::Here, &self.this))
+                .chain(
+                    machines
+                        .filter(|(_, m)| !m.is_windows())
+                        .map(|(at, m)| self.daemon_row(RowId::Machine(at), &m.work)),
+                )
                 .collect(),
-            Step::Hub => machines
-                .filter(|(_, m)| !m.is_windows())
-                .map(|(at, m)| self.hub_row(at, m))
+            Step::Hub => std::iter::once(self.hub_row(RowId::Here, &self.this))
+                .chain(
+                    machines
+                        .filter(|(_, m)| !m.is_windows())
+                        .map(|(at, m)| self.hub_row(RowId::Machine(at), &m.work)),
+                )
                 .collect(),
             Step::Desktop => vec![self.gpui_row()],
             Step::Senju => std::iter::once(self.senju_here_row())
@@ -408,35 +465,56 @@ impl Flow {
         }
     }
 
-    fn daemon_row(&self, at: usize, machine: &Machine) -> Row {
-        let (action, mut lines) = match connected(machine) {
+    /// `row` (this computer, or a machine), showing `state`.
+    fn row(&self, row: RowId, state: (Action, Vec<Line>)) -> Row {
+        match row {
+            RowId::Here => self.here_row(state),
+            RowId::Machine(at) => Self::machine_row(at, &self.machines[at], state),
+        }
+    }
+
+    /// The system of `row`: this computer's, or a connected machine's. A machine not connected has the action to
+    /// show in its place.
+    fn system(&self, row: RowId) -> Result<&System, (Action, Vec<Line>)> {
+        match row {
+            RowId::Here => Ok(&self.here),
+            RowId::Machine(at) => connected(&self.machines[at]),
+        }
+    }
+
+    fn daemon_row(&self, row: RowId, works: &Works) -> Row {
+        let (action, mut lines) = match self.system(row) {
             Err(not_connected) => not_connected,
+            // This computer: a Windows machine is not a row of 1.
+            Ok(system) if system.os == Os::Windows => unavailable(WINDOWS_DAEMON),
             Ok(system) if system.platform().is_none() => unavailable(UNSUPPORTED),
             Ok(_) => {
-                let (action, lines) = work_action(&machine.daemon);
+                let (action, lines) = work_action(&works.daemon);
                 // A registration that failed is tried again by installing again.
-                match (action, &machine.register) {
+                match (action, &works.register) {
                     (Action::Installed, Work::Failed(_)) => (Action::Retry, lines),
                     (action, _) => (action, lines),
                 }
             }
         };
-        lines.extend(register_lines(machine));
-        Self::machine_row(at, machine, (action, lines))
+        lines.extend(register_lines(works));
+        self.row(row, (action, lines))
     }
 
-    fn hub_row(&self, at: usize, machine: &Machine) -> Row {
-        let elsewhere = self.hub_machine().is_some_and(|hub| hub != at);
-        let (action, mut lines) = match connected(machine) {
+    fn hub_row(&self, row: RowId, works: &Works) -> Row {
+        let elsewhere = self.hub_machine().is_some_and(|hub| hub != row);
+        let (action, mut lines) = match self.system(row) {
             Err(not_connected) => not_connected,
+            // This computer: a Windows machine is not a row of 2.
+            Ok(system) if system.os == Os::Windows => unavailable(WINDOWS_HUB),
             Ok(system) if system.platform().is_none() => unavailable(UNSUPPORTED),
             Ok(_) if elsewhere => (Action::Locked, Vec::new()),
-            Ok(_) => work_action(&machine.hub),
+            Ok(_) => work_action(&works.hub),
         };
-        if machine.daemon.is_done() {
-            lines.extend(register_lines(machine));
+        if works.daemon.is_done() {
+            lines.extend(register_lines(works));
         }
-        Self::machine_row(at, machine, (action, lines))
+        self.row(row, (action, lines))
     }
 
     fn gpui_row(&self) -> Row {
@@ -450,9 +528,9 @@ impl Flow {
     fn senju_here_row(&self) -> Row {
         let (action, mut lines) = match self.here.platform() {
             None => unavailable("この機器向けの Senju はありません"),
-            Some(_) => work_action(&self.senju_here),
+            Some(_) => work_action(&self.this.senju),
         };
-        if self.here.os == Os::Mac && self.senju_here.is_done() {
+        if self.here.os == Os::Mac && self.this.senju.is_done() {
             lines.push(mac_permissions("このコンピューター"));
         }
         self.here_row((action, lines))
@@ -464,27 +542,32 @@ impl Flow {
             Ok(system) if system.os == Os::Windows => unavailable("Windows の機器には、ここからは入れられません"),
             Ok(system) if !system.desktop => unavailable("デスクトップ環境がありません"),
             Ok(system) if system.platform().is_none() => unavailable(UNSUPPORTED),
-            Ok(_) => work_action(&machine.senju),
+            Ok(_) => work_action(&machine.work.senju),
         };
         let on_mac = matches!(&machine.link, Link::Connected(system) if system.os == Os::Mac);
-        if on_mac && machine.senju.is_done() {
+        if on_mac && machine.work.senju.is_done() {
             lines.push(mac_permissions(&machine.destination.name));
         }
         Self::machine_row(at, machine, (action, lines))
     }
 
-    fn running(&self, work: fn(&Machine) -> &Work) -> bool {
-        self.machines.iter().any(|m| *work(m) == Work::Running)
+    /// What goes on this computer and on each machine.
+    fn all(&self) -> impl Iterator<Item = &Works> {
+        std::iter::once(&self.this).chain(self.machines.iter().map(|m| &m.work))
+    }
+
+    fn running(&self, work: fn(&Works) -> &Work) -> bool {
+        self.all().any(|w| *work(w) == Work::Running)
     }
 
     /// Whether 「次へ」 (「完了」 on step 4) can be pressed.
     pub fn ready(&self, step: Step) -> bool {
         match step {
-            Step::Daemon => self.machines.iter().any(|m| m.daemon.is_done()) && !self.running(|m| &m.daemon),
-            Step::Hub => self.hub().is_some() && !self.running(|m| &m.hub) && !self.running(|m| &m.register),
+            Step::Daemon => self.all().any(|w| w.daemon.is_done()) && !self.running(|w| &w.daemon),
+            Step::Hub => self.hub().is_some() && !self.running(|w| &w.hub) && !self.running(|w| &w.register),
             // Gasho.GPUI and Senju can be left out.
             Step::Desktop => self.gpui != Work::Running,
-            Step::Senju => self.senju_here != Work::Running && !self.running(|m| &m.senju),
+            Step::Senju => !self.running(|w| &w.senju),
         }
     }
 
@@ -517,59 +600,38 @@ impl Flow {
         if !matches!(action, Action::Install | Action::Retry) {
             return None;
         }
-        let hub = self.hub().cloned();
-        match (step, row) {
-            (Step::Daemon, RowId::Machine(machine)) => {
-                let m = &mut self.machines[machine];
-                m.daemon = Work::Running;
-                m.register = Work::Idle;
-                Some(Job::Daemon {
-                    machine,
-                    destination: m.destination.clone(),
-                })
+        let hub = self.hub();
+        let target = self.target(row)?;
+        match step {
+            Step::Daemon => {
+                let works = self.works_mut(row)?;
+                works.daemon = Work::Running;
+                works.register = Work::Idle;
+                Some(Job::Daemon { row, target })
             }
-            (Step::Hub, RowId::Machine(machine)) => {
-                let m = &mut self.machines[machine];
-                m.hub = Work::Running;
-                Some(Job::Hub {
-                    machine,
-                    destination: m.destination.clone(),
-                })
+            Step::Hub => {
+                self.works_mut(row)?.hub = Work::Running;
+                Some(Job::Hub { row, target })
             }
-            (Step::Desktop, RowId::Here) => {
+            Step::Desktop => {
                 let hub = hub?;
                 self.gpui = Work::Running;
                 Some(Job::Gpui { hub })
             }
-            (Step::Senju, RowId::Here) => {
+            Step::Senju => {
                 let hub = hub?;
-                self.senju_here = Work::Running;
-                Some(Job::Senju {
-                    row,
-                    target: Target::Here,
-                    hub,
-                })
+                self.works_mut(row)?.senju = Work::Running;
+                Some(Job::Senju { row, target, hub })
             }
-            (Step::Senju, RowId::Machine(machine)) => {
-                let hub = hub?;
-                let m = &mut self.machines[machine];
-                m.senju = Work::Running;
-                Some(Job::Senju {
-                    row,
-                    target: Target::Remote(m.destination.clone()),
-                    hub,
-                })
-            }
-            _ => None,
         }
     }
 
-    fn register(&mut self, machine: usize, hub: &Destination) -> Option<Job> {
-        let m = self.machines.get_mut(machine)?;
-        m.register = Work::Running;
+    fn register(&mut self, row: RowId, hub: &Target) -> Option<Job> {
+        let target = self.target(row)?;
+        self.works_mut(row)?.register = Work::Running;
         Some(Job::Register {
-            machine,
-            destination: m.destination.clone(),
+            row,
+            target,
             hub: hub.clone(),
         })
     }
@@ -582,50 +644,39 @@ impl Flow {
             Err(why) => Work::Failed(why),
         };
         let done = work.is_done();
+        let Some(slot) = (match job {
+            Job::Probe { .. } => None,
+            Job::Gpui { .. } => Some(&mut self.gpui),
+            Job::Daemon { row, .. } => self.works_mut(*row).map(|w| &mut w.daemon),
+            Job::Hub { row, .. } => self.works_mut(*row).map(|w| &mut w.hub),
+            Job::Register { row, .. } => self.works_mut(*row).map(|w| &mut w.register),
+            Job::Senju { row, .. } => self.works_mut(*row).map(|w| &mut w.senju),
+        }) else {
+            return Vec::new();
+        };
+        *slot = work;
+        if !done {
+            return Vec::new();
+        }
         match job {
-            Job::Probe { .. } => Vec::new(),
-            Job::Daemon { machine, .. } => {
-                self.machines[*machine].daemon = work;
-                match (done, self.hub().cloned()) {
-                    (true, Some(hub)) => self.register(*machine, &hub).into_iter().collect(),
-                    _ => Vec::new(),
-                }
-            }
-            Job::Hub { machine, destination } => {
-                self.machines[*machine].hub = work;
-                if !done {
-                    return Vec::new();
-                }
-                let waiting: Vec<usize> = (0..self.machines.len())
-                    .filter(|&at| {
-                        let m = &self.machines[at];
-                        m.daemon.is_done() && matches!(m.register, Work::Idle | Work::Failed(_))
+            Job::Daemon { row, .. } => match self.hub() {
+                Some(hub) => self.register(*row, &hub).into_iter().collect(),
+                None => Vec::new(),
+            },
+            Job::Hub { target, .. } => {
+                let waiting: Vec<RowId> = self
+                    .ids()
+                    .filter(|&row| {
+                        self.works(row)
+                            .is_some_and(|w| w.daemon.is_done() && matches!(w.register, Work::Idle | Work::Failed(_)))
                     })
                     .collect();
                 waiting
                     .into_iter()
-                    .filter_map(|at| self.register(at, destination))
+                    .filter_map(|row| self.register(row, target))
                     .collect()
             }
-            Job::Register { machine, .. } => {
-                self.machines[*machine].register = work;
-                Vec::new()
-            }
-            Job::Gpui { .. } => {
-                self.gpui = work;
-                Vec::new()
-            }
-            Job::Senju { row: RowId::Here, .. } => {
-                self.senju_here = work;
-                Vec::new()
-            }
-            Job::Senju {
-                row: RowId::Machine(machine),
-                ..
-            } => {
-                self.machines[*machine].senju = work;
-                Vec::new()
-            }
+            _ => Vec::new(),
         }
     }
 }
