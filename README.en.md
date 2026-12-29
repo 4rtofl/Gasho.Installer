@@ -60,7 +60,7 @@ Download the file for your platform and extract it. Earlier versions are on [Git
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| **macOS** (Apple Silicon) | [`gasho-installer-darwin-arm64.zip`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-darwin-arm64.zip) | Signed & notarized by Apple. Open `Gasho Installer.app`. |
+| **macOS** (Apple Silicon) | [`gasho-installer-darwin-arm64.zip`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-darwin-arm64.zip) | Signed & notarized by Apple. Move `Gasho Installer.app` to the Applications folder, then open it (if you open it without moving it, the installer cannot update itself). |
 | **Windows** (x64) | [`gasho-installer-windows-x64.zip`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-windows-x64.zip) | Open `gasho-installer.exe`. It is not signed, so SmartScreen may warn you the first time. |
 | **Linux** (x86_64) | [`gasho-installer-linux-x64.tar.gz`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-linux-x64.tar.gz) | Open `gasho-installer`. Supports Ubuntu 22.04 / Debian 12 or newer (glibc 2.35 or newer, X11 & Wayland). |
 

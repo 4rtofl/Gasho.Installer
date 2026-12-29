@@ -15,6 +15,11 @@ use std::path::PathBuf;
 /// Serves `routes` (a path, without its query, with the status and the body to answer) on 127.0.0.1 until the test
 /// ends, and answers 404 for any other path. Returns its base URL, `http://127.0.0.1:<port>`.
 pub fn http(routes: Vec<(&str, u16, Vec<u8>)>) -> String {
+    http_cut(routes, "")
+}
+
+/// [`http`], whose connection ends half way through the body of the path `cut`.
+pub fn http_cut(routes: Vec<(&str, u16, Vec<u8>)>, cut: &'static str) -> String {
     let routes: Vec<(String, u16, Vec<u8>)> = routes
         .into_iter()
         .map(|(path, status, body)| (path.to_owned(), status, body))
@@ -43,10 +48,23 @@ pub fn http(routes: Vec<(&str, u16, Vec<u8>)>) -> String {
                 "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             );
-            let _ = stream.write_all(&body);
+            let sent = if path == cut { body.len() / 2 } else { body.len() };
+            let _ = stream.write_all(&body[..sent]);
         }
     });
     base
+}
+
+/// A `.tar.gz` of the program `name`, whose bytes are `text`.
+pub fn tar_gz(name: &str, text: &[u8]) -> Vec<u8> {
+    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut builder = tar::Builder::new(gz);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(text.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    builder.append_data(&mut header, name, text).unwrap();
+    builder.into_inner().unwrap().finish().unwrap()
 }
 
 /// An empty folder for one test, in the system's temporary folder.

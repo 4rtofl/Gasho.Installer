@@ -37,7 +37,8 @@ export interface Opened {
   output: string;
 }
 
-function unpack(platform: string, archive: string, into: string): void {
+/** Unpacks `archive` into the folder `into`, as above. */
+export function unpack(platform: string, archive: string, into: string): void {
   if (platform.startsWith("darwin-")) {
     execFileSync("ditto", ["-x", "-k", archive, into], { stdio: "inherit" });
     return;

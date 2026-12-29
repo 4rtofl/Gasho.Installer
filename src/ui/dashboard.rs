@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! The dashboard: the band at the top (the installer's version, its channel, its new release and 「更新を調べる」), what
-//! the latest releases are (「<版> が出ています」 and 「n つを更新する」, while they are updated, and how it ended), the
-//! table of the machines and 「マシンを足す」, drawn from the library's [`gasho_installer::dashboard::Dashboard`]. The table is drawn with divs,
-//! as the design has it: egpui's `DataTable` sorts, searches and selects, which this table does not, and its cells hold
-//! buttons for the installer.
+//! The dashboard: the band at the top (the installer's version, its channel, its new release with 「更新する」 or
+//! 「開く」, and 「更新を調べる」), what the latest releases are (「<版> が出ています」 and 「n つを更新する」, while they are
+//! updated, and how it ended), the table of the machines and 「マシンを足す」, drawn from the library's
+//! [`gasho_installer::dashboard::Dashboard`]. The table is drawn with divs, as the design has it: egpui's `DataTable`
+//! sorts, searches and selects, which this table does not, and its cells hold buttons for the installer.
 
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use std::time::Duration;
 use egpui::{ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Theme};
 use gasho_installer::dashboard::{Band, Cell, Column, Row};
 use gasho_installer::flow::RowId;
-use gasho_installer::update::INSTALLER_RELEASE_PAGE;
+use gasho_installer::update::{INSTALLER_RELEASE_PAGE, NewInstaller, Way};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, FontWeight, Window, div, prelude::*, px,
     radians, relative,
@@ -32,6 +32,7 @@ const MACHINE_COLUMN: f32 = 0.28;
 /// A number for a turning mark that is no cell's: past the cells' ([`slot`]).
 const BAND_TURNING: usize = usize::MAX;
 const CHECK_TURNING: usize = usize::MAX - 1;
+const INSTALLER_TURNING: usize = usize::MAX - 2;
 
 pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyElement {
     let theme = cx.theme().clone();
@@ -47,15 +48,19 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
             .label("更新を調べる")
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::Sm)
-            .disabled(installer.dashboard.updating())
+            .disabled(installer.dashboard.updating() || installer.dashboard.replacing())
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_updates(cx)))
             .into_any_element()
     };
-    let installer_update = installer.dashboard.installer_update().map(str::to_owned);
+    let installer_update = installer
+        .dashboard
+        .installer_update()
+        .map(|new| installer_release(installer, new, &theme, cx));
     let band = div()
         .flex_none()
-        .h(px(60.))
+        .min_h(px(60.))
         .px(px(40.))
+        .py(px(8.))
         .border_b_1()
         .border_color(theme.border)
         .flex()
@@ -75,24 +80,7 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
                 .text_color(theme.text_secondary)
                 .child(format!("{} · {CHANNEL}", env!("CARGO_PKG_VERSION"))),
         )
-        .when_some(installer_update, |band, version| {
-            // The installer does not replace itself: its release's page is where to get the new one.
-            let page = format!("{INSTALLER_RELEASE_PAGE}{version}");
-            band.child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(theme::warning())
-                    .child(format!("インストーラー {version} が出ています")),
-            )
-            .child(
-                Button::new("installer-release")
-                    .label("開く")
-                    .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::Sm)
-                    .right_icon(Icon::new(IconName::ExternalLink).size(px(14.)))
-                    .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&page)),
-            )
-        })
+        .children(installer_update)
         .child(check);
     let heading = div()
         .flex()
@@ -133,7 +121,7 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .children(
             rows.into_iter()
                 .enumerate()
-                .map(|(at, row)| machine_row(row, at == 0, &theme, cx)),
+                .map(|(at, row)| machine_row(row, at == 0, installer.dashboard.replacing(), &theme, cx)),
         );
     let main = div()
         .id("dashboard")
@@ -148,7 +136,10 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .gap(px(18.))
         .child(heading)
         .when_some(installer.dashboard.band(), |main, band| {
-            main.child(update_band(band, &theme, cx))
+            main.child(update_band(band, installer.dashboard.replacing(), &theme, cx))
+        })
+        .when_some(installer.dashboard.installer_failure(), |main, why| {
+            main.child(div().text_size(px(13.)).text_color(theme.destructive).child(why))
         })
         .when_some(installer.notice.clone(), |main, notice| {
             main.child(div().text_size(px(13.)).text_color(theme::warning()).child(notice))
@@ -177,9 +168,59 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .into_any_element()
 }
 
+/// The installer's new release, in the band at the top: 「更新する」, that it is made ready, or 「開く」 where the
+/// installer cannot replace itself.
+fn installer_release(installer: &Installer, new: &NewInstaller, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
+    let version = &new.version;
+    let release = div().min_w_0().flex().items_center().gap(px(12.)).text_size(px(13.));
+    if installer.dashboard.replacing() {
+        return release
+            .text_color(theme.text_secondary)
+            .child(spinner(INSTALLER_TURNING, 14., theme))
+            .child(format!(
+                "インストーラー {version} に更新しています。終わると開き直します"
+            ))
+            .into_any_element();
+    }
+    let page = format!("{INSTALLER_RELEASE_PAGE}{version}");
+    release
+        .child(
+            div()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_color(theme::warning())
+                        .child(format!("インストーラー {version} が出ています")),
+                )
+                .when(new.way == Way::Move, |told| {
+                    told.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme.text_secondary)
+                            .child("アプリケーションフォルダに移して開き直すと、ここから更新できます"),
+                    )
+                }),
+        )
+        .child(match new.way {
+            Way::Replace => Button::new("update-installer")
+                .label("更新する")
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .disabled(installer.dashboard.working() || installer.dashboard.checking())
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.update_installer(cx))),
+            Way::Move | Way::Page => Button::new("installer-release")
+                .label("開く")
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .right_icon(Icon::new(IconName::ExternalLink).size(px(14.)))
+                .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&page)),
+        })
+        .into_any_element()
+}
+
 /// What is above the table once the latest releases are read: what is out and 「n つを更新する」, the updates as they
-/// go, or how they ended.
-fn update_band(band: Band, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
+/// go, or how they ended. With `waits`, nothing is there to press: the installer is about to end.
+fn update_band(band: Band, waits: bool, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
     let frame = || div().flex().items_center().rounded(px(12.)).border_1();
     match band {
         Band::Available { text, count, reopens } => frame()
@@ -208,6 +249,7 @@ fn update_band(band: Band, theme: &Theme, cx: &Context<Installer>) -> AnyElement
                 Button::new("update-all")
                     .label(format!("{count} つを更新する"))
                     .variant(ButtonVariant::Primary)
+                    .disabled(waits)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.update_all(cx))),
             )
             .into_any_element(),
@@ -289,7 +331,7 @@ fn head(theme: &Theme) -> Div {
         }))
 }
 
-fn machine_row(row: Row, first: bool, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
+fn machine_row(row: Row, first: bool, waits: bool, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
     let id = row.id;
     let icon = if row.here {
         IconName::PanelsTopLeft
@@ -371,6 +413,7 @@ fn machine_row(row: Row, first: bool, theme: &Theme, cx: &Context<Installer>) ->
                 id,
                 column,
                 &row.cells[column.index()],
+                waits,
                 theme,
                 cx,
             ))
@@ -412,13 +455,14 @@ fn turning(at: usize, label: &'static str, size: f32, theme: &Theme) -> Div {
         .child(label)
 }
 
-fn cell(row: RowId, column: Column, cell: &Cell, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
+fn cell(row: RowId, column: Column, cell: &Cell, waits: bool, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
     let at = slot(row, Some(column));
     let button = |label: &'static str| {
         Button::new(("cell", at))
             .label(label)
             .variant(ButtonVariant::Outline)
             .size(ButtonSize::Sm)
+            .disabled(waits)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.press_cell(row, column, cx)))
             .into_any_element()
     };

@@ -60,7 +60,7 @@ SPDX-License-Identifier: MPL-2.0
 
 | OS | ダウンロード | 備考 |
 | --- | --- | --- |
-| **macOS**（Apple シリコン） | [`gasho-installer-darwin-arm64.zip`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-darwin-arm64.zip) | 署名・Apple 公証済み。`Gasho Installer.app` を開きます |
+| **macOS**（Apple シリコン） | [`gasho-installer-darwin-arm64.zip`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-darwin-arm64.zip) | 署名・Apple 公証済み。`Gasho Installer.app` を「アプリケーション」フォルダに移してから開きます（移さずに開くと、インストーラーが自分を更新できません） |
 | **Windows**（x64） | [`gasho-installer-windows-x64.zip`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-windows-x64.zip) | `gasho-installer.exe` を開きます。署名していないため、初回は SmartScreen の警告が出ることがあります |
 | **Linux**（x86_64） | [`gasho-installer-linux-x64.tar.gz`](https://github.com/4rtofl/Gasho.Installer/releases/latest/download/gasho-installer-linux-x64.tar.gz) | `gasho-installer` を開きます。Ubuntu 22.04 / Debian 12 以降（glibc 2.35 以降、X11・Wayland）に対応しています |
 

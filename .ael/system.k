@@ -30,7 +30,7 @@ ael.Component("window") {
 
 impl.Bind(ref.component("window")) {
     owns = [
-        impl.glob("src/main.rs", purpose = "ウィンドウを開き、--version と GASHO_INSTALLER_QUIT_WHEN_OPEN を受ける。")
+        impl.glob("src/main.rs", purpose = "ウィンドウを開き、--version と、インストーラー自身の更新の引数と、GASHO_INSTALLER_QUIT_WHEN_OPEN を受ける。")
         impl.glob("src/theme.rs", purpose = "Gasho.GPUI の色。")
         impl.glob("src/ui/**", purpose = "タイトル・手順 1〜4・ダッシュボードの画面。")
         impl.glob("src/assets/**", purpose = "手順 3 の画像。")
@@ -64,6 +64,7 @@ ael.Component("flow") {
     forbids = [
         ael.Forbid(ref.component("install")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("update")) {per = [ref.decision("models_hand_out_jobs")]}
+        ael.Forbid(ref.component("self_update")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("release")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("terminal")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("ssh")) {per = [ref.decision("models_hand_out_jobs")]}
@@ -90,6 +91,7 @@ ael.Component("dashboard") {
     ]
     forbids = [
         ael.Forbid(ref.component("install")) {per = [ref.decision("models_hand_out_jobs")]}
+        ael.Forbid(ref.component("self_update")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("release")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("terminal")) {per = [ref.decision("models_hand_out_jobs")]}
         ael.Forbid(ref.component("ssh")) {per = [ref.decision("models_hand_out_jobs")]}
@@ -126,6 +128,7 @@ ael.Component("install") {
         ref.component("release")
         ref.component("status")
         ref.component("update")
+        ref.component("self_update")
     ]
 }
 
@@ -138,11 +141,37 @@ ael.Component("update") {
     statement = "各プログラムの最新の Beta の版とインストーラーの最新の版を読み、古いものをそのマシンのやり方で更新する。"
     parent = ref.component("library")
     satisfies = [ref.requirement("dashboard_keeps_machines_current")]
-    uses = [ref.component("dashboard"), ref.component("install"), ref.component("release"), ref.component("ssh"), ref.component("ureq")]
+    uses = [
+        ref.component("dashboard")
+        ref.component("install")
+        ref.component("release")
+        ael.Use(ref.component("self_update")) {purpose = "インストーラーが自分を置き換えられる置き場にあるかを調べる。"}
+        ref.component("ssh")
+        ref.component("ureq")
+    ]
 }
 
 impl.Bind(ref.component("update")) {
     owns = [impl.glob("src/update.rs")]
+}
+
+ael.Component("self_update") {
+    title = "インストーラー自身の更新"
+    statement = "インストーラーの新しいリリースを落として確かめ、インストーラーが終わるのを待って置き換えて開き、開かなければ前の版に戻す。"
+    description = "置き換えるのは、同じプログラムを --replace で起動した別のプロセス。前の版が新しい版を開くので、引数（--replace・--updated・--not-updated）と作業のフォルダの中の名前は、版が変わっても変えない。"
+    parent = ref.component("library")
+    satisfies = [ref.requirement("dashboard_keeps_machines_current")]
+    preserves = [ref.invariant("archive_matches_manifest"), ref.invariant("installer_goes_back_when_new_one_does_not_open")]
+    uses = [
+        ael.Use(ref.component("release")) {purpose = "manifest とアーカイブを落とし、突き合わせて展開する。"}
+        ref.component("ssh")
+        ref.component("state")
+        ref.component("update")
+    ]
+}
+
+impl.Bind(ref.component("self_update")) {
+    owns = [impl.glob("src/self_update.rs")]
 }
 
 ael.Component("release") {
@@ -223,6 +252,7 @@ ael.Component("ssh") {
         ael.Forbid(ref.component("dashboard")) {per = [ref.decision("ssh_at_the_bottom")]}
         ael.Forbid(ref.component("install")) {per = [ref.decision("ssh_at_the_bottom")]}
         ael.Forbid(ref.component("update")) {per = [ref.decision("ssh_at_the_bottom")]}
+        ael.Forbid(ref.component("self_update")) {per = [ref.decision("ssh_at_the_bottom")]}
         ael.Forbid(ref.component("release")) {per = [ref.decision("ssh_at_the_bottom")]}
         ael.Forbid(ref.component("status")) {per = [ref.decision("ssh_at_the_bottom")]}
         ael.Forbid(ref.component("system")) {per = [ref.decision("ssh_at_the_bottom")]}
@@ -248,7 +278,7 @@ impl.Bind(ref.component("state")) {
 
 ael.Component("release_tooling") {
     title = "リリースの道具"
-    statement = "3 つの OS で組んで詰め、展開してウィンドウが開くのを確かめてから、Gasho.Epic の gitlink のコミットで公開する。"
+    statement = "3 つの OS で組んで詰め、展開してウィンドウが開くのと、自分を置き換えられるのを確かめてから、Gasho.Epic の gitlink のコミットで公開する。"
     satisfies = [ref.requirement("release_opens_on_each_os")]
 }
 
