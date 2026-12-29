@@ -10,7 +10,12 @@
 //!
 //! [`run`] runs a [`Job`] of the flow, and [`run_dashboard`] one of the dashboard; the program runs each on a thread of
 //! its own.
+//!
+//! gasho-hub on this computer gives its codes from this computer's sh. This computer reaches it at 127.0.0.1, and a
+//! machine at the address its ssh connection from this computer comes from ([`server`]). Where the machine cannot
+//! register at that address, no code is made ([`seen_from`]).
 
+use std::net::IpAddr;
 use std::process::Output;
 use std::sync::Mutex;
 
@@ -40,9 +45,100 @@ pub fn url(hostname: &str, port: u16) -> String {
     }
 }
 
-/// gasho-hub.
-pub fn hub_url(hub: &Destination) -> String {
-    url(&hub.hostname, HUB_PORT)
+/// Where this computer reaches gasho-hub on it: it listens on every IPv4 address.
+const LOOPBACK: &str = "127.0.0.1";
+
+/// What prints the address a machine's ssh connection comes from: `SSH_CONNECTION` is that address and port, then the
+/// machine's own.
+const CONNECTION: &str = "{\necho \"connection=$SSH_CONNECTION\"\n}\n";
+
+/// The address in what [`CONNECTION`] printed.
+pub fn parse_connection(stdout: &str) -> Option<String> {
+    stdout
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("connection="))?
+        .split_whitespace()
+        .next()
+        .map(str::to_owned)
+}
+
+/// This computer's address as `destination` sees it, where it registers with gasho-hub: where the installer's ssh
+/// connection to it comes from. When that is an IPv6 address it cannot register at, the one it sees over IPv4: a name
+/// of the LAN's (`studio.local`) may lead to a link-local address first. ssh knows the machine's host key there too.
+pub fn seen_from(ssh: &Ssh, destination: &str) -> Result<String, String> {
+    let address = connection_from(destination, &ssh.run(destination, CONNECTION)?)?;
+    registers_at(destination, &address).or_else(|why| {
+        if !address.contains(':') {
+            return Err(why);
+        }
+        let over_ipv4 = ssh.run_over_ipv4(destination, CONNECTION);
+        match over_ipv4.and_then(|output| connection_from(destination, &output)) {
+            Ok(address) => registers_at(destination, &address),
+            Err(_) => Err(why),
+        }
+    })
+}
+
+fn connection_from(destination: &str, output: &Output) -> Result<String, String> {
+    outcome(output)?;
+    parse_connection(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| no_address(destination))
+}
+
+fn no_address(destination: &str) -> String {
+    format!("{destination} から見たこのコンピューターの住所が分かりません")
+}
+
+/// `address`, where `destination` sees this computer, for the URL it registers at, or why it cannot register there.
+fn registers_at(destination: &str, address: &str) -> Result<String, String> {
+    // sshd names the interface of a link-local address (`fe80::1%eth0`).
+    let ip = address.split('%').next().unwrap_or(address);
+    let ip = ip
+        .parse::<IpAddr>()
+        .map_err(|_| no_address(destination))?
+        .to_canonical();
+    if ip.is_loopback() {
+        // A forwarded port: at that address, the machine reaches itself, and whatever listens there gets the code.
+        return Err(format!(
+            "{destination} からは、このコンピューターが {destination} 自身の住所（{ip}）に見えます。~/.ssh/config の HostName を、ポート転送を通らずにつながる {destination} の住所に変えてください"
+        ));
+    }
+    if matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local()) {
+        // It needs the interface's name, which a URL cannot have.
+        return Err(format!(
+            "{destination} とは IPv6 のリンクローカルの住所（{address}）でつながっていて、この住所には登録できません。~/.ssh/config の HostName を、{destination} の IPv4 の住所に変えてください"
+        ));
+    }
+    if is_public(ip) {
+        return Err(format!(
+            "{destination} からは、このコンピューターが公の IP アドレス（{ip}）に見えます。通信が暗号化されないので、登録できません。~/.ssh/config の HostName を、{destination} の LAN か Tailscale の住所に変えてください（Tailscale なら、このコンピューターの ~/.config/gasho/hub.env に GASHO_ALLOW_NETS=lan,tailscale も要ります）"
+        ));
+    }
+    Ok(ip.to_string())
+}
+
+/// Whether gasho-daemon takes `ip` for a public address, which it does not register with over http (`http_to` in its
+/// config.rs). gasho-hub answers none of these either, unless its GASHO_ALLOW_NETS says so.
+fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let tailscale = ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+            !(tailscale || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified())
+        }
+        // Tailscale's are unique local ones.
+        IpAddr::V6(ip) => {
+            !(ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_unspecified())
+        }
+    }
+}
+
+/// gasho-hub on `hub`, as `from` (this computer when `None`) reaches it.
+pub fn server(ssh: &Ssh, hub: &Target, from: Option<&str>) -> Result<String, String> {
+    let host = match (hub, from) {
+        (Target::Remote(hub), _) => hub.hostname.clone(),
+        (Target::Here, None) => LOOPBACK.to_owned(),
+        (Target::Here, Some(from)) => seen_from(ssh, from)?,
+    };
+    Ok(url(&host, HUB_PORT))
 }
 
 /// `value` in single quotes, for sh.
@@ -82,7 +178,7 @@ fn fetch_and_run_with(shell: &str, url: &str, args: &str, services: bool) -> Str
 pub(crate) fn run_on(ssh: &Ssh, destination: Option<&str>, script: &str) -> Result<Output, String> {
     match destination {
         Some(destination) => ssh.run(destination, script),
-        None => ssh::run_here(script),
+        None => ssh.run_here(script),
     }
 }
 
@@ -119,13 +215,14 @@ pub fn daemon(ssh: &Ssh, destination: Option<&str>) -> Result<Vec<String>, Strin
     outcome(&run_on(ssh, destination, &script)?)
 }
 
-/// gasho-hub on `destination`. The installer does not look at gasho-web, which an older install.sh puts in after it.
-pub fn hub(ssh: &Ssh, destination: &str) -> Result<Vec<String>, String> {
+/// gasho-hub on `destination` (this computer when `None`). The installer does not look at gasho-web, which an older
+/// install.sh puts in after it.
+pub fn hub(ssh: &Ssh, destination: Option<&str>) -> Result<Vec<String>, String> {
     let script = fetch_and_run(&format!("{RELEASES}/hub/install.sh"), "", true);
-    let mut output = ssh.run(destination, &script)?;
+    let mut output = run_on(ssh, destination, &script)?;
     if only_gasho_web_failed(&output) {
         // The script ended before it saw to lingering.
-        output = ssh.run(destination, &format!("{{\n{LINGER}}}\n"))?;
+        output = run_on(ssh, destination, &format!("{{\n{LINGER}}}\n"))?;
     }
     outcome(&output)
 }
@@ -152,17 +249,18 @@ pub fn parse_code(stdout: &str) -> Option<String> {
 /// `gasho-hub pair` runs on gasho-hub's machine one at a time: each writes its code into the same database.
 static PAIRING: Mutex<()> = Mutex::new(());
 
-/// A registration code of gasho-hub on `hub`: good for one registration, for 10 minutes.
-pub fn pair_code(ssh: &Ssh, hub: &str) -> Result<String, String> {
+/// A registration code of gasho-hub on `hub` (this computer when `None`): good for one registration, for 10 minutes.
+pub fn pair_code(ssh: &Ssh, hub: Option<&str>) -> Result<String, String> {
     let _one_at_a_time = PAIRING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let output = ssh.run(hub, &command_script("gasho-hub", "pair"))?;
+    let output = run_on(ssh, hub, &command_script("gasho-hub", "pair"))?;
     outcome(&output).map_err(|why| format!("gasho-hub pair: {why}"))?;
     parse_code(&String::from_utf8_lossy(&output.stdout))
         .ok_or_else(|| "gasho-hub pair が登録コードを出しませんでした".to_owned())
 }
 
-/// Registers the gasho-daemon on `destination` (this computer when `None`) with gasho-hub on `hub`, at `server`.
-pub fn register(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -> Result<Vec<String>, String> {
+/// Registers the gasho-daemon on `destination` (this computer when `None`) with gasho-hub on `hub` (this computer when
+/// `None`), at `server`.
+pub fn register(ssh: &Ssh, destination: Option<&str>, hub: Option<&str>, server: &str) -> Result<Vec<String>, String> {
     let code = pair_code(ssh, hub)?;
     let args = format!("register --server {} --code {}", quote(server), quote(&code));
     let script = command_script("gasho-daemon", &args);
@@ -170,8 +268,8 @@ pub fn register(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -
 }
 
 /// Senju on `destination` (this computer when `None`, but for Windows: [`release::senju_windows`]), registered with
-/// gasho-hub on `hub`, at `server`.
-pub fn senju(ssh: &Ssh, destination: Option<&str>, hub: &str, server: &str) -> Result<Vec<String>, String> {
+/// gasho-hub on `hub` (this computer when `None`), at `server`.
+pub fn senju(ssh: &Ssh, destination: Option<&str>, hub: Option<&str>, server: &str) -> Result<Vec<String>, String> {
     let code = pair_code(ssh, hub)?;
     let args = format!("--server {} --code {}", quote(server), quote(&code));
     let script = fetch_and_run(&format!("{RELEASES}/senju/install.sh"), &args, false);
@@ -196,25 +294,33 @@ pub enum Ended {
 pub fn run(ssh: &Ssh, job: &Job) -> Ended {
     match job {
         Job::Probe { destination, .. } => Ended::Probed(system::probe(ssh, &destination.name)),
-        Job::Daemon { destination, .. } => Ended::Finished(daemon(ssh, Some(&destination.name))),
-        Job::Hub { destination, .. } => Ended::Finished(hub(ssh, &destination.name)),
-        Job::Register { destination, hub, .. } => {
-            Ended::Finished(register(ssh, Some(&destination.name), &hub.name, &hub_url(hub)))
-        }
-        Job::Gpui { hub } => Ended::Finished(release::gpui(ssh, hub)),
-        Job::Senju { target, hub, .. } => Ended::Finished(match target {
-            Target::Remote(destination) => senju_on(ssh, Some(&destination.name), hub),
-            Target::Here => senju_on(ssh, None, hub),
-        }),
+        Job::Daemon { target, .. } => Ended::Finished(daemon(ssh, target.name())),
+        Job::Hub { target, .. } => Ended::Finished(hub(ssh, target.name())),
+        Job::Register { target, hub, .. } => Ended::Finished(register_with(ssh, target.name(), hub)),
+        Job::Gpui { hub } => Ended::Finished(gpui(ssh, hub)),
+        Job::Senju { target, hub, .. } => Ended::Finished(senju_on(ssh, target.name(), hub)),
     }
 }
 
+/// Registers the gasho-daemon on `destination` (this computer when `None`) with gasho-hub on `hub`, at the address
+/// `destination` reaches it.
+fn register_with(ssh: &Ssh, destination: Option<&str>, hub: &Target) -> Result<Vec<String>, String> {
+    let server = server(ssh, hub, destination)?;
+    register(ssh, destination, hub.name(), &server)
+}
+
+/// Gasho.GPUI on this computer, registered with gasho-hub on `hub`.
+fn gpui(ssh: &Ssh, hub: &Target) -> Result<Vec<String>, String> {
+    let server = server(ssh, hub, None)?;
+    release::gpui(ssh, hub.name(), &server)
+}
+
 /// Senju on `destination`, or on this computer when `None`, registered with gasho-hub on `hub`.
-fn senju_on(ssh: &Ssh, destination: Option<&str>, hub: &Destination) -> Result<Vec<String>, String> {
-    let server = hub_url(hub);
+fn senju_on(ssh: &Ssh, destination: Option<&str>, hub: &Target) -> Result<Vec<String>, String> {
+    let server = server(ssh, hub, destination)?;
     match destination {
-        None if cfg!(windows) => release::senju_windows(ssh, &hub.name, &server),
-        destination => senju(ssh, destination, &hub.name, &server),
+        None if cfg!(windows) => release::senju_windows(ssh, hub.name(), &server),
+        destination => senju(ssh, destination, hub.name(), &server),
     }
 }
 
@@ -224,13 +330,13 @@ pub fn run_dashboard(ssh: &Ssh, job: &dashboard::Job) -> dashboard::Ended {
     fn name(destination: &Option<Destination>) -> Option<&str> {
         destination.as_ref().map(|d| d.name.as_str())
     }
-    let needs_hub = |hub: &Option<Destination>| hub.clone().ok_or_else(|| dashboard::NO_HUB.to_owned());
+    let needs_hub = |hub: &Option<Target>| hub.clone().ok_or_else(|| dashboard::NO_HUB.to_owned());
     match job {
         Job::Read {
             destination: Some(destination),
             ..
         } => Ended::Read(status::read(ssh, &destination.name)),
-        Job::Read { destination: None, .. } => Ended::Read(status::read_here()),
+        Job::Read { destination: None, .. } => Ended::Read(status::read_here(ssh)),
         Job::Install {
             column,
             destination,
@@ -239,14 +345,12 @@ pub fn run_dashboard(ssh: &Ssh, job: &dashboard::Job) -> dashboard::Ended {
         } => Ended::Finished(match column {
             Column::Daemon => daemon(ssh, name(destination)),
             Column::Claude => claude(ssh, name(destination)),
-            Column::Desktop => needs_hub(hub).and_then(|hub| release::gpui(ssh, &hub)),
+            Column::Desktop => needs_hub(hub).and_then(|hub| gpui(ssh, &hub)),
             Column::Senju => needs_hub(hub).and_then(|hub| senju_on(ssh, name(destination), &hub)),
             // The dashboard has no 「インストール」 of gasho-hub: it is on one machine, put there by the first run.
             Column::Hub => Err("Hub はダッシュボードからは入れられません".to_owned()),
         }),
-        Job::Register { destination, hub, .. } => {
-            Ended::Finished(register(ssh, name(destination), &hub.name, &hub_url(hub)))
-        }
+        Job::Register { destination, hub, .. } => Ended::Finished(register_with(ssh, name(destination), hub)),
         Job::Check => Ended::Checked(update::check(
             RELEASES,
             update::INSTALLER_RELEASES,

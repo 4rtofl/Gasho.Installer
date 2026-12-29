@@ -40,7 +40,7 @@ SPDX-License-Identifier: MPL-2.0
   <sub>Illustration only; the actual screen differs. The installer's interface is currently in Japanese.</sub>
 </p>
 
-**Gasho Installer** is a desktop app for setting up [Gasho](https://github.com/4rtofl/Gasho.GPUI), an app for running AI coding agents in parallel. It installs the desktop app on your computer, and the server (`gasho-hub`) and `gasho-daemon` on machines you reach over SSH. It runs on macOS, Windows, and Linux.
+**Gasho Installer** is a desktop app for setting up [Gasho](https://github.com/4rtofl/Gasho.GPUI), an app for running AI coding agents in parallel. It installs the desktop app on your computer, and the server (`gasho-hub`) and `gasho-daemon` on your computer or on machines you reach over SSH. It runs on macOS, Windows, and Linux.
 
 > [!NOTE]
 > Gasho Installer is currently distributed on the Beta channel.
@@ -70,7 +70,7 @@ The libraries required on Linux are listed in [docs/development.md](./docs/devel
 
 ### Before you start: set up SSH key access
 
-Daemon and Hub are installed on Mac or Linux machines you reach over SSH. The installer uses your computer's own `ssh` command and connects with keys from ssh-agent and `~/.ssh/config`. It cannot take a password.
+Daemon and Hub are installed on your Mac or Linux computer, or on Mac or Linux machines you reach over SSH. If you install them only on your computer, you can skip this step. For machines over SSH, the installer uses your computer's own `ssh` command and connects with keys from ssh-agent and `~/.ssh/config`. It cannot take a password.
 
 Connect to each target machine once from a terminal first. The installer only lets you choose machines you have connected to before.
 
@@ -84,8 +84,8 @@ Open the installer and go through these steps in order.
 
 | Step | What it installs | Where |
 | --- | --- | --- |
-| **1. Daemon** | `gasho-daemon`, the background program that controls agents | Mac or Linux machines over SSH (one or more) |
-| **2. Hub** | `gasho-hub`, the server that brings your Daemons together and accepts connections from the app | One Mac or Linux machine over SSH |
+| **1. Daemon** | `gasho-daemon`, the background program that controls agents | Your computer, or Mac or Linux machines over SSH (one or more) |
+| **2. Hub** | `gasho-hub`, the server that brings your Daemons together and accepts connections from the app | Your computer, or one Mac or Linux machine over SSH |
 | **3. Desktop** | The Gasho desktop app | The computer running the installer |
 | **4. Senju** (Beta) | A resident app that operates the screen when an agent asks | Machines whose screen agents should operate. You can finish without it. |
 

@@ -9,7 +9,7 @@ import ael.ref
 
 ael.Requirement("first_run_installs_gasho") {
     title = "初回で Gasho を入れる"
-    statement = "初回の流れで、選んだマシンに gasho-daemon・gasho-hub・Senju を、このコンピューターに Gasho.GPUI を入れ、どれも gasho-hub に登録する。"
+    statement = "初回の流れで、このコンピューターか選んだマシンに gasho-daemon・gasho-hub・Senju を、このコンピューターに Gasho.GPUI を入れ、どれも gasho-hub に登録する。"
 }
 
 ael.Requirement("dashboard_keeps_machines_current") {
@@ -48,7 +48,7 @@ impl.Bind(ref.invariant("failure_stays_on_its_machine")) {
 ael.Invariant("windows_has_no_daemon_or_hub") {
     title = "Windows に Daemon と Hub を入れない"
     category = "safety"
-    statement = "Windows のマシンは、gasho-daemon と gasho-hub の手順の行と表のセルに、入れる先として出ない。"
+    statement = "Windows のマシンは、gasho-daemon と gasho-hub の手順の行と表のセルに、入れる先として出ない。このコンピューターが Windows のときは、その行に入れられないことを示す。"
     scope = [ref.component("flow"), ref.component("dashboard"), ref.component("system")]
 }
 
@@ -57,6 +57,7 @@ impl.Bind(ref.invariant("windows_has_no_daemon_or_hub")) {
         impl.symbol("a_windows_machine_is_not_a_row_of_daemon_or_hub", file = "tests/flow.rs", purpose = "Windows のマシンが手順 1 と 2 の行に無く、外したマシンとして示されることを確かめる。")
         impl.symbol("a_machine_whose_answer_is_windows_is_windows", file = "tests/flow.rs", purpose = "cmd.exe・PowerShell（英語と日本語）・Git for Windows の答えを Windows と読み、sh の無い Unix を Windows と読まないことを確かめる。")
         impl.symbol("what_does_not_go_on_a_machine_is_a_dash", file = "tests/dashboard.rs", purpose = "表で Windows のマシンの Hub と Daemon のセルが「—」になることを確かめる。")
+        impl.symbol("on_windows_this_computer_says_gasho_daemon_and_gasho_hub_do_not_go_on_it", file = "tests/flow.rs", purpose = "Windows のこのコンピューターの手順 1 と 2 の行が、入れられないわけを示し、押しても仕事を渡さないことを確かめる。")
     ]
 }
 
