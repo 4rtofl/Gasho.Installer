@@ -5,6 +5,10 @@
 //! The system's `ssh` and `ssh-keygen`. ssh connects with the keys of ssh-agent and `~/.ssh/config`, and is never let
 //! ask for a password or to trust a host key it has not seen (BatchMode): the installer has no terminal to ask in. And
 //! this computer's sh, which runs this computer's work as ssh runs a machine's.
+//!
+//! The installer's work runs ssh through [`Ssh`] alone, which knows nothing of that work: the options are given in one
+//! place, and a test puts an ssh of its own in [`Ssh::program`]. Only the login ([`crate::terminal`]) runs ssh besides,
+//! in a terminal, where it can ask.
 
 use std::ffi::OsStr;
 use std::io::Write;
@@ -162,6 +166,7 @@ impl Ssh {
 
     fn run_with_options(&self, options: &[&str], destination: &str, script: &str) -> Result<Output, String> {
         let mut command = self.ssh();
+        // No test fails without BatchMode: the ssh of the tests skips it, as it does what comes before `--`.
         command
             .args(options)
             .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-T", "--"])

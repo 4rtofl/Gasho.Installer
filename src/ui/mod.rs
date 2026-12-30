@@ -5,6 +5,10 @@
 //! The window: the title (0, [`title`]) and the steps 1 to 4 ([`steps`]), drawn from the library's [`Flow`], then the
 //! dashboard ([`dashboard`]), drawn from its [`Dashboard`]. The work a press starts runs on the background executor's
 //! threads, one job each, and its end goes back to the flow or the dashboard.
+//!
+//! The window does none of that work itself: what is fetched, checked and unpacked is the library's to do, where the
+//! tests see it. An archive unpacked here would go around the check against its manifest
+//! ([`gasho_installer::release`]).
 
 mod dashboard;
 mod steps;

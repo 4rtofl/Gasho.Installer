@@ -17,6 +17,10 @@
 //! - [`state`]: what the installer keeps between runs, and gpui.json, which it writes for Gasho.GPUI
 //! - [`terminal`]: a terminal on this computer, to log in to Claude Code on a machine
 //! - [`title`]: the title's animation, frame by frame
+//!
+//! None of it uses GPUI, egpui or the window (4rtofl/Gasho.Epic#1118): `tests/` checks the steps, the table and the
+//! work on a CI without a display, where no window opens. What a step or the table does, written in the window, could
+//! not be checked there.
 
 pub mod dashboard;
 pub mod flow;

@@ -98,4 +98,3 @@ Linux では、X11 か Wayland のデスクトップの上で開きます。デ�
 - `src/main.rs`：ウィンドウを開く。`gasho-installer --version` は版を出す。`GASHO_INSTALLER_QUIT_WHEN_OPEN=1` を付けると、ウィンドウが描かれたところで `gasho-installer: the window opened` と出して終わる（リリースの確かめが使う）。`--replace`・`--updated`・`--not-updated` は、インストーラー自身の更新が使う（前の版が新しい版を開くので、名前と意味を変えない）
 - `macos/scripts/`：`Gasho Installer.app` の組み立て（`bundle.sh`）・署名（`sign.sh`）・公証（`notarize.sh`）
 - `scripts/`：リリースの組み立て・詰め・確かめ・公開（Node.js 24。npm のパッケージは使わない）
-- `.ael/`：設計（コンポーネントとその境界、禁じる依存とその理由、いつも成り立つこと）。[AEL](https://ael.sh/docs/) の KCL で書き、CI の `ael` がコードと突き合わせる（[CONTRIBUTING.md の「AEL」](../CONTRIBUTING.md#ael)）
