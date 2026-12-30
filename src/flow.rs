@@ -7,6 +7,9 @@
 //! ([`crate::install::run`]), each on a thread of its own, and tells it how each ended. A job's end changes its own
 //! machine's row alone, so a failure on one machine leaves the work on the others going.
 //!
+//! The flow calls no ssh and runs no job itself, and neither does the dashboard ([`crate::dashboard`]): a wait for one
+//! machine would hold up the rows of the others, and the tests of the rows and the presses would need an ssh.
+//!
 //! This computer is the first row of 1, 2 and 4: its work runs with its own sh, without ssh, and the others register
 //! with a gasho-hub put on it.
 
