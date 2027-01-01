@@ -231,11 +231,16 @@ describe("ci.yml", () => {
   test("5: judges on a pull request only, so that a push to main and a run by hand run everything", () => {
     const condition = jobKey("light", "if");
     assert.ok(condition);
-    for (const event_name of ["push", "workflow_dispatch", "schedule"]) assert.equal(evaluate(condition, { github: { event_name } }), false);
-    assert.equal(evaluate(condition, { github: { event_name: "pull_request" } }), true);
+    for (const event_name of ["push", "workflow_dispatch", "schedule"]) assert.equal(evaluate(condition, { github: { event_name, base_ref: "" } }), false);
+    assert.equal(evaluate(condition, { github: { event_name: "pull_request", base_ref: "main" } }), true);
     assert.match(yaml, /^  push:\n    branches: \[main\]$/m);
     // The job light is skipped then.
     for (const id of HEAVY_JOBS) assert.equal(run(id, { result: "skipped", light: "" }).runs, true);
+  });
+  test("5: runs everything on a pull request stacked on another, whose checks stay when its base becomes main", () => {
+    const condition = jobKey("light", "if");
+    assert.ok(condition);
+    for (const base_ref of ["feat/1-below", "main-2", "epic/main", ""]) assert.equal(evaluate(condition, { github: { event_name: "pull_request", base_ref } }), false, base_ref);
   });
   test("6: keeps the names of the required checks, and runs their jobs, when light", () => {
     assert.doesNotMatch(yaml, /^\s+paths(-ignore)?:/m);
