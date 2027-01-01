@@ -17,6 +17,8 @@
 #   added to them needs `if: env.LIGHT != 'true'` (scripts/ci-light.test.ts checks it)
 # - a job waits for its runner even with no step to run, so other runs on ubuntu-latest then
 # - on a push to main light is skipped, and everything runs
+# - so it is on a pull request stacked on another: it would be judged by what it adds to the one below, and CI does not
+#   run again when its base becomes main, so the checks left out would stand for the code below too
 #
 # The jobs keep their target/ with Swatinem/rust-cache: only a run on main saves it, and a pull request reads main's.
 name: CI
@@ -38,7 +40,7 @@ concurrency:
 jobs:
   light:
     name: light
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

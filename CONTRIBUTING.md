@@ -38,6 +38,7 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 
 - 一覧に無いファイルを 1 つでも変えた・消した・移した PR では、すべて流れます。`scripts/` と `ci.yml`・`release.yml` を変えた PR も同じです
 - 判定は、job `light` が、PR のマージのコミットと main の側の親を比べて行います。判定できないとき、判定が落ちたとき、main への push では、すべて流れます
+- base が main でない PR（積んだ PR）では判定せず、すべて流します。base が main に変わっても CI は流れ直さず、下の PR のコードを確かめないまま、省いた成功のチェックが残るためです
 - 判定には main の側の `scripts/ci-light.ts` を使うので、一覧を変えた PR は、変える前の一覧で判定されます
 - 一覧に足すのは、製品のビルドにも試験にも使われないと、コード（`include_str!` など・`scripts/`・`macos/scripts/`・workflow）を検索して確かめたものだけです。迷ったら足しません
 - `ci.yml` の `linux` と `other` に手順を足すときは、`if: env.LIGHT != 'true'` を付けます（`scripts/ci-light.test.ts` が確かめます）
