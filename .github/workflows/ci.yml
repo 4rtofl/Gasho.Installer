@@ -9,6 +9,15 @@
 # says little about the others. That the program of a release opens its window is checked by release.yml, which a
 # pull request changing the program runs as a trial.
 #
+# A pull request that changes only files neither the program nor its tests are made of (the list in scripts/ci-light.ts:
+# the READMEs, docs/, the license notices, the workflows that are not its CI) leaves out clippy and the tests, and the
+# runners of macOS and Windows (4rtofl/Gasho.Epic#2221). The job light judges it, and everything runs unless it is sure:
+# - a job left out by `if` would be a required check that passed, or, of a matrix, one with its name not filled in. So
+#   linux and other always run (`!cancelled()`: when light failed or was skipped too), and leave out their steps: a step
+#   added to them needs `if: env.LIGHT != 'true'` (scripts/ci-light.test.ts checks it)
+# - a job waits for its runner even with no step to run, so other runs on ubuntu-latest then
+# - on a push to main light is skipped, and everything runs
+#
 # The jobs keep their target/ with Swatinem/rust-cache: only a run on main saves it, and a pull request reads main's.
 name: CI
 
@@ -27,6 +36,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  light:
+    name: light
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      light: ${{ steps.light.outcome == 'success' && steps.light.outputs.light || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # The merge commit and its parents: main's side is what the judgement compares with.
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # main's copy, so that a pull request that rewrites the judgement is judged by the one before.
+      - id: light
+        continue-on-error: true
+        run: |
+          git show HEAD^1:scripts/ci-light.ts > "$RUNNER_TEMP/ci-light.mts"
+          node "$RUNNER_TEMP/ci-light.mts"
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
   fmt:
     name: fmt
     runs-on: ubuntu-latest
@@ -39,6 +73,8 @@ jobs:
 
   linux:
     name: ${{ matrix.command }} (linux-x64)
+    needs: light
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -49,20 +85,30 @@ jobs:
             run: cargo clippy --all-targets --locked -- -D warnings
           - command: test
             run: cargo test --locked
+    env:
+      LIGHT: ${{ needs.light.result == 'success' && needs.light.outputs.light == 'true' }}
     steps:
-      - uses: actions/checkout@v4
-      - run: >-
+      - if: env.LIGHT == 'true'
+        run: echo "Left out, since the pull request does not touch the program (scripts/ci-light.ts)."
+      - if: env.LIGHT != 'true'
+        uses: actions/checkout@v4
+      - if: env.LIGHT != 'true'
+        run: >-
           sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
           libx11-xcb-dev libfontconfig-dev libfreetype-dev
-      - uses: Swatinem/rust-cache@v2
+      - if: env.LIGHT != 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.command }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: ${{ matrix.run }}
+      - if: env.LIGHT != 'true'
+        run: ${{ matrix.run }}
 
   other:
     name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
+    needs: light
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.light.result == 'success' && needs.light.outputs.light == 'true' && 'ubuntu-latest' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -71,14 +117,22 @@ jobs:
             os: macos-15
           - platform: windows-x64
             os: windows-latest
+    env:
+      LIGHT: ${{ needs.light.result == 'success' && needs.light.outputs.light == 'true' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      - if: env.LIGHT == 'true'
+        run: echo "Left out, since the pull request does not touch the program (scripts/ci-light.ts)."
+      - if: env.LIGHT != 'true'
+        uses: actions/checkout@v4
+      - if: env.LIGHT != 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: clippy
+      - if: env.LIGHT != 'true'
+        name: clippy
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: test
+      - if: env.LIGHT != 'true'
+        name: test
         run: cargo test --locked
 
   # The release's scripts (scripts/*.ts), with Node.js's own test runner, and the shell scripts' syntax: no build of the

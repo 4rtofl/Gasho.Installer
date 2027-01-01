@@ -26,6 +26,22 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 
 ほかに、プログラム（`src/`・`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`）・`release.yml`・`scripts/`・`macos/scripts/` を変えた PR では、`release.yml` の試しが流れます（`native (<machine>)`・`pack`・`open (<machine>)`。下の「リリース」）。必須ではありませんが、`open (<machine>)` が落ちた PR は、その OS でウィンドウが開かないか、インストーラーが自分を更新できないので、直してからマージします。
 
+### 製品コードに触れない PR で省くもの
+
+次のファイルだけを変えた PR では、CI は clippy と試験を流しません（[4rtofl/Gasho.Epic#2221](https://github.com/4rtofl/Gasho.Epic/issues/2221)）。一覧は [`scripts/ci-light.ts`](scripts/ci-light.ts) にあります。
+
+- 根の `*.md`（`README.md`・`CONTRIBUTING.md`・`AGENTS.md` など）、`docs/`、`assets/readme/`
+- `LICENSE`・`LICENSES/`・`REUSE.toml`
+- `.github/ISSUE_TEMPLATE/`・`.github/chusai.json`・`.github/workflows/chusai.yml`・`.github/workflows/sub-pr-auto-merge.yml`
+
+省くのは、`clippy (linux-x64)`・`test (linux-x64)`・`darwin-arm64`・`windows-x64` の中身です。チェックは同じ名前で付き、成功します。`darwin-arm64` と `windows-x64` も `ubuntu-latest` で終わり、macOS と Windows のランナーを待ちません。`fmt`（`reuse lint` も）と `scripts` は、いつも流れます。
+
+- 一覧に無いファイルを 1 つでも変えた・消した・移した PR では、すべて流れます。`scripts/` と `ci.yml`・`release.yml` を変えた PR も同じです
+- 判定は、job `light` が、PR のマージのコミットと main の側の親を比べて行います。判定できないとき、判定が落ちたとき、main への push では、すべて流れます
+- 判定には main の側の `scripts/ci-light.ts` を使うので、一覧を変えた PR は、変える前の一覧で判定されます
+- 一覧に足すのは、製品のビルドにも試験にも使われないと、コード（`include_str!` など・`scripts/`・`macos/scripts/`・workflow）を検索して確かめたものだけです。迷ったら足しません
+- `ci.yml` の `linux` と `other` に手順を足すときは、`if: env.LIGHT != 'true'` を付けます（`scripts/ci-light.test.ts` が確かめます）
+
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
 
 ## 手元で確かめる
