@@ -100,17 +100,17 @@ describe("the list", () => {
     assert.deepEqual(made.filter(isLight), []);
   });
   test("2: has nothing the sources take in as they are compiled", () => {
-    let found = 0;
+    const reads = /(?:include(?:_str|_bytes)?!\s*\(\s*|#\s*\[\s*path\s*=\s*)([^)\]]*)/g;
+    // No source takes a file in now: that the pattern finds one that does.
+    assert.equal([...'include_bytes!("a.png") include_str!( "b.txt" ) #[path = "c.rs"]'.matchAll(reads)].length, 3);
     for (const file of files.filter((f) => f.endsWith(".rs"))) {
       const text = fs.readFileSync(path.join(ROOT, file), "utf8");
-      for (const [all, name] of text.matchAll(/(?:include(?:_str|_bytes)?!\s*\(\s*|#\s*\[\s*path\s*=\s*)([^)\]]*)/g)) {
+      for (const [all, name] of text.matchAll(reads)) {
         const literal = /^"([^"]+)"/.exec(name)?.[1];
         assert.ok(literal, `${file}: ${all}: this test cannot tell which file it reads`);
         assert.equal(isLight(path.posix.join(path.posix.dirname(file), literal)), false, `${file} reads ${literal}`);
-        found++;
       }
     }
-    assert.ok(found > 0);
   });
   test("2: has nothing that starts a trial of release.yml", () => {
     const yaml = fs.readFileSync(path.join(ROOT, ".github/workflows/release.yml"), "utf8");
