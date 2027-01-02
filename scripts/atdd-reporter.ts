@@ -21,6 +21,8 @@ export default async function* lines(source: AsyncIterable<TestEvent>): AsyncGen
   for await (const { type, data } of source) {
     if (type === "test:start") names.splice(data.nesting, Infinity, data.name);
     if (type !== "test:pass" && type !== "test:fail") continue;
+    // A describe ends as a test does, and is none.
+    if (data.details.type === "suite") continue;
     const error = type === "test:fail" ? (data.details.error as Error & { cause?: unknown }) : undefined;
     const cause = (error?.cause ?? error) as { code?: unknown; message?: unknown } | undefined;
     const line: Line = {
