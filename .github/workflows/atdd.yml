@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2027 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Reports, on the summary of its run, what the tests of a pull request can tell (4rtofl/Gasho.Epic#2309): whether the
+# tests committed before the source failed there and pass at the head (Red–Green), and whether the tests notice a few
+# operators changed on the lines the pull request wrote (mutation). scripts/atdd.ts does both; CONTRIBUTING.md says how
+# to read it (「ATDD の報告」).
+#
+# None of it is a required check, and what the tests say fails no job: a job fails only when the report could not be
+# made. ci.yml stays what decides.
+#
+# It runs the code of the pull request, at more commits than ci.yml does, so it has no secret, a token that only reads,
+# and leaves no credentials in the checkout; scripts/atdd.ts keeps the variables of the run from the tests. What the
+# author wrote (the body of the pull request) is read from the file of the event, never put into a shell.
+#
+# macOS and Windows, whose runners are few, are waited for only when the pull request changes Rust. Each mutant is tried
+# on one platform: the first of linux-x64, darwin-arm64 and windows-x64 that compiles its line.
+name: ATDD
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# What an older push gave says nothing of the newer.
+concurrency:
+  group: atdd-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  plan:
+    name: atdd plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.plan.outputs.rust }}
+      scripts: ${{ steps.plan.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/atdd.ts plan
+
+  scripts:
+    name: atdd scripts (linux-x64)
+    needs: plan
+    if: needs.plan.outputs.scripts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/atdd.ts run scripts linux-x64
+
+  rust:
+    name: atdd rust (${{ matrix.platform }})
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+            cache: test-linux
+          - platform: darwin-arm64
+            os: macos-15
+            cache: other
+          - platform: windows-x64
+            os: windows-latest
+            cache: other
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: matrix.platform == 'linux-x64'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+          libx11-xcb-dev libfontconfig-dev libfreetype-dev
+      # The caches ci.yml saves on main (its key and its job's name), read only.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.cache }}
+          save-if: false
+      - run: node scripts/atdd.ts run rust ${{ matrix.platform }}
