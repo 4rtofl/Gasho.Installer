@@ -7,7 +7,7 @@
 
 use egpui::{ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName};
 use gasho_installer::canary;
-use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Window, div, prelude::*, px, relative};
+use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Hsla, Window, div, prelude::*, px, relative};
 
 use super::Installer;
 use crate::theme;
@@ -69,7 +69,7 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
                                 .child(canary::HEADING),
                         )
                         .child(list)
-                        .child(open_page(ButtonVariant::Primary, ButtonSize::Lg))
+                        .child(open_page(ButtonVariant::Primary, ButtonSize::Lg, theme.bg))
                         .child(
                             div()
                                 .text_size(px(13.))
@@ -84,12 +84,12 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .into_any_element()
 }
 
-/// 「ダウンロードのページを開く」, in the browser.
-pub(super) fn open_page(variant: ButtonVariant, size: ButtonSize) -> Button {
+/// 「ダウンロードのページを開く」, in the browser. `icon` is the color of the variant's label: an icon does not take it.
+pub(super) fn open_page(variant: ButtonVariant, size: ButtonSize, icon: Hsla) -> Button {
     Button::new("open-download-page")
         .label(canary::OPEN_PAGE)
         .variant(variant)
         .size(size)
-        .right_icon(Icon::new(IconName::ExternalLink).size(px(16.)))
+        .right_icon(Icon::new(IconName::ExternalLink).size(px(16.)).color(icon))
         .on_click(|_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(canary::DOWNLOAD_PAGE))
 }

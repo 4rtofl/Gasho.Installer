@@ -179,7 +179,7 @@ fn ended(theme: &Theme) -> Div {
         .border_color(theme.border)
         .bg(theme.surface)
         .child(div().flex_1().min_w_0().child(canary::DASHBOARD))
-        .child(open_page(ButtonVariant::Outline, ButtonSize::Sm))
+        .child(open_page(ButtonVariant::Outline, ButtonSize::Sm, theme.text_primary))
 }
 
 /// The installer's new release, in the band at the top: 「更新する」, that it is made ready, or 「開く」 where the
