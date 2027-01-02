@@ -111,7 +111,9 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_add(cx))),
             ),
         );
+    // None of what is in the page shrinks to fit the window: it scrolls.
     let table = div()
+        .flex_none()
         .flex()
         .flex_col()
         .bg(theme.surface)
@@ -169,6 +171,7 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
 /// That no version comes after this one, and where its work goes on.
 fn ended(theme: &Theme) -> Div {
     div()
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(14.))
@@ -235,7 +238,7 @@ fn installer_release(installer: &Installer, new: &NewInstaller, theme: &Theme, c
 /// What is above the table once the latest releases are read: what is out and 「n つを更新する」, the updates as they
 /// go, or how they ended. With `waits`, nothing is there to press: the installer is about to end.
 fn update_band(band: Band, waits: bool, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
-    let frame = || div().flex().items_center().rounded(px(12.)).border_1();
+    let frame = || div().flex_none().flex().items_center().rounded(px(12.)).border_1();
     match band {
         Band::Available { text, count, reopens } => frame()
             .gap(px(14.))
