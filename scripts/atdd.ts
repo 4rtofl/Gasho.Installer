@@ -227,6 +227,8 @@ interface Unit extends Range {
   file: string;
   /** What the report calls it. */
   label: string;
+  /** The platforms it is compiled on. */
+  platforms: string[];
   /** What the runner calls it; none when its name is not written out (a template, a variable). */
   key?: string;
   text: string;
@@ -259,7 +261,7 @@ function rustUnits(file: string, text: string, source: Source): Unit[] {
     const start = withAbove(text, m.index);
     const end = closing(source.code, open) + 1;
     const name = [...modules.filter((o) => within([o], m.index)).map((o) => o.name), named[1]];
-    units.push({ file, label: label(file, name.join("::")), key: label(binary, [...outside, ...name].join("::")), start, end, text: normal(source.plain.slice(start, end)) });
+    units.push({ file, platforms: compiledOn(source, named.index), label: label(file, name.join("::")), key: label(binary, [...outside, ...name].join("::")), start, end, text: normal(source.plain.slice(start, end)) });
   }
   return units;
 }
@@ -289,6 +291,7 @@ function scriptUnits(file: string, text: string, source: Source): Unit[] {
       const start = withAbove(text, c.start);
       return {
         file,
+        platforms: ["linux-x64"],
         label: label(file, name ?? `（${text.slice(0, c.start).split("\n").length} 行目。名前が式）`),
         key: name && label(file, name),
         start,
@@ -727,7 +730,7 @@ interface Clock {
   left(): number;
 }
 
-async function redGreen(kind: Kind, pull: Pull, found: Rounds, green: Suite, work: Work, clock: Clock): Promise<Part> {
+async function redGreen(kind: Kind, pull: Pull, platform: string, found: Rounds, green: Suite, work: Work, clock: Clock): Promise<Part> {
   const normalRun = `通常の試験（実装後の全部）：${{ ok: "成功", failed: "失敗", build: "ビルド失敗", timeout: "時間切れ" }[green.status]}（${[...green.results.values()].filter((r) => r.result === "pass").length} 件が成功、${seconds(green.seconds)}）${green.why && `。${plain(green.why)}`}`;
   const notes = [normalRun];
   if (!found.source) return part("対象外", found.tests ? "試験だけの変更で、実装の変更がない" : "この種類の変更がない", list(notes));
@@ -735,7 +738,10 @@ async function redGreen(kind: Kind, pull: Pull, found: Rounds, green: Suite, wor
   if (!found.tests && reasons.length) return part("対象外", "PR の本文が、どの条件も「試験にしない」としている", list([...notes, ...reasons.map((r) => `試験にしない：${plain(r)}`)]));
   if (!found.tests) return part("判別不能", "実装より先に試験を加えたコミットがない", list(notes));
   const rows: string[][] = [];
-  for (const { red, units } of found.rounds) {
+  const foreign = (u: Unit) => [code(u.label), "—", "—", "対象外", `未対応環境：${platform} ではコンパイルされない（${u.platforms.join("・") || "どの OS でも"}）`];
+  for (const { red, units: all } of found.rounds) {
+    const units = all.filter((u) => u.platforms.includes(platform));
+    rows.push(...all.filter((u) => !units.includes(u)).map(foreign));
     const same = units.filter((u) => u.key && unchanged(kind, u, red, pull.head));
     let before: Suite | undefined;
     if (same.length && clock.left() > 0) {
@@ -765,12 +771,15 @@ async function redGreen(kind: Kind, pull: Pull, found: Rounds, green: Suite, wor
       rows.push([code(unit.label), `${code(red)} ${say(then)}`, `${code(pull.head)} ${say(now)}`, good ? "成功" : "成功ではない", why]);
     }
   }
-  for (const { unit, why } of found.unordered) rows.push([code(unit.label), "—", `${code(pull.head)} —`, "成功ではない", `判別不能：${why}`]);
-  const good = rows.filter((r) => r[3] === "成功").length;
+  for (const { unit, why } of found.unordered) rows.push(!unit.platforms.includes(platform) ? foreign(unit) : [code(unit.label), "—", `${code(pull.head)} —`, "成功ではない", `判別不能：${why}`]);
+  const here = rows.filter((r) => r[3] !== "対象外");
+  const good = here.filter((r) => r[3] === "成功").length;
+  rows.sort((a, b) => Number(a[3] === "対象外") - Number(b[3] === "対象外"));
   const lines = [...list(notes), ...table(["試験", "実装前（Red）", "実装後（Green）", "判定", "理由"], rows)];
   if (!rows.length) return part("成功ではない", "対象の試験が 0 件（試験のファイルは変わったが、変わった試験がない）", lines);
-  const count = `${rows.length} 件のうち ${good} 件が、実装前に失敗し、実装後に成功`;
-  return part(good === rows.length ? "成功" : good ? "一部成功" : "成功ではない", count, lines);
+  if (!here.length) return part("未対応環境", `対象の試験は、どれも ${platform} ではコンパイルされない`, lines);
+  const count = `${here.length} 件のうち ${good} 件が、実装前に失敗し、実装後に成功`;
+  return part(good === here.length ? "成功" : good ? "一部成功" : "成功ではない", count, lines);
 }
 
 // ---- mutation ----
@@ -878,7 +887,7 @@ async function run(kind: Kind, platform: string): Promise<void> {
     const work = new Work();
     work.checkout(found.head);
     const green = await kind.run(work.dir, undefined, clock.left());
-    const red = await redGreen(kind, found, roundsOf(kind, found), green, work, clock);
+    const red = await redGreen(kind, found, platform, roundsOf(kind, found), green, work, clock);
     const mutation = await mutate(kind, found, platform, green, work, clock);
     write(title, [`base（分かれ目）：${code(found.base)}`, `head：${code(found.head)}`, `所要時間：${seconds((performance.now() - started) / 1000)}`], red, mutation);
   } finally {
