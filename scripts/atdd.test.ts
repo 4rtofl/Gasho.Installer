@@ -459,6 +459,22 @@ describe("Rust", { concurrency: 2 }, () => {
     panics.commit({ "src/lib.rs": rustSource(RUST_AFTER) });
     notRed(await atdd(panics, linux), "想定外の失敗");
   });
+  test("6: a test another OS compiles is told from one that did not run", async () => {
+    const WINDOWS = `#![cfg(windows)]\n${rustTests(RUST_LARGE)}`;
+    const repo = rust();
+    repo.commit({ [RUST_TEST]: rustTests(RUST_POSITIVE, RUST_LARGE), "tests/windows.rs": WINDOWS });
+    repo.commit({ "src/lib.rs": rustSource(RUST_AFTER) });
+    const both = await atdd(repo, linux);
+    assert.match(both.red.result, /^\*\*成功\*\*/, both.text);
+    assert.deepEqual(both.red.rows.map((r) => [r[0].includes("windows.rs"), r[3]]), [[false, "成功"], [true, "対象外"]], both.text);
+    assert.match(both.red.rows[1][4], /未対応環境.*windows-x64/);
+
+    const only = rust();
+    only.commit({ "tests/windows.rs": WINDOWS });
+    only.commit({ "src/lib.rs": rustSource(RUST_AFTER) });
+    const none = await atdd(only, linux);
+    assert.match(none.red.result, /^\*\*未対応環境\*\*/, none.text);
+  });
   test("6: a line another OS compiles is left to it, not said to survive", async () => {
     const repo = rust();
     repo.commit({ "src/lib.rs": rustSource("positive(n)", "\n#[cfg(windows)]\npub fn on_windows(n: i32) -> bool {\n    n <= 3\n}\n") });
