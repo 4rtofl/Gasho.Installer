@@ -7,6 +7,9 @@
 //! ([`crate::install::run`]), each on a thread of its own, and tells it how each ended. A job's end changes its own
 //! machine's row alone, so a failure on one machine leaves the work on the others going.
 //!
+//! The installer's last version shows none of the steps ([`Screen::Guide`]); the dashboard takes its rows, targets and
+//! work from here.
+//!
 //! The flow calls no ssh and runs no job itself, and neither does the dashboard ([`crate::dashboard`]): a wait for one
 //! machine would hold up the rows of the others, and the tests of the rows and the presses would need an ssh.
 //!
@@ -61,20 +64,19 @@ impl Step {
 /// What the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    /// 0: the logo and 「インストールする」.
-    Title,
-    Step(Step),
-    /// After 「完了」: the table of the machines ([`crate::dashboard`]).
+    /// How Gasho Canary goes in ([`crate::canary`]), in place of the steps.
+    Guide,
+    /// Where 「完了」 of the steps was pressed: the table of the machines ([`crate::dashboard`]).
     Dashboard,
 }
 
 impl Screen {
-    /// What a run opens on: the title until 「完了」 of step 4 has been pressed once, the dashboard after.
+    /// What a run opens on: the dashboard where 「完了」 of step 4 was pressed, in an installer before the last one.
     pub fn first(saved: &Saved) -> Screen {
         if saved.first_run_done {
             Screen::Dashboard
         } else {
-            Screen::Title
+            Screen::Guide
         }
     }
 }

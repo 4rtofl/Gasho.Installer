@@ -3,17 +3,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The dashboard: the band at the top (the installer's version, its channel, its new release with 「更新する」 or
-//! 「開く」, and 「更新を調べる」), what the latest releases are (「<版> が出ています」 and 「n つを更新する」, while they are
-//! updated, and how it ended), the table of the machines and 「マシンを足す」, drawn from the library's
-//! [`gasho_installer::dashboard::Dashboard`]. The table is drawn with divs, as the design has it: egpui's `DataTable`
-//! sorts, searches and selects, which this table does not, and its cells hold buttons for the installer.
+//! 「開く」, and 「更新を調べる」), that no version comes after this one ([`gasho_installer::canary`]), what the latest
+//! releases are (「<版> が出ています」 and 「n つを更新する」, while they are updated, and how it ended), the table of the
+//! machines and 「マシンを足す」, drawn from the library's [`gasho_installer::dashboard::Dashboard`]. The table is drawn
+//! with divs, as the design has it: egpui's `DataTable` sorts, searches and selects, which this table does not, and its
+//! cells hold buttons for the installer.
 
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-use egpui::{ActiveTheme, Button, ButtonSize, ButtonVariant, Icon, IconName, Theme};
+use egpui::form::Input;
+use egpui::{ActiveTheme, Button, ButtonSize, ButtonVariant, Dialog, Icon, IconName, Theme};
+use gasho_installer::canary;
 use gasho_installer::dashboard::{Band, Cell, Column, Row};
-use gasho_installer::flow::RowId;
+use gasho_installer::flow::{Line, RowId, Tone};
 use gasho_installer::update::{INSTALLER_RELEASE_PAGE, NewInstaller, Way};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, FontWeight, Window, div, prelude::*, px,
@@ -21,7 +24,7 @@ use gpui::{
 };
 
 use super::Installer;
-use super::steps::{add_dialog, note};
+use super::guide::open_page;
 use crate::theme;
 
 /// The channel the installer is released on: Beta alone, until it goes in Stable.
@@ -108,7 +111,9 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_add(cx))),
             ),
         );
+    // None of what is in the page shrinks to fit the window: it scrolls.
     let table = div()
+        .flex_none()
         .flex()
         .flex_col()
         .bg(theme.surface)
@@ -134,6 +139,7 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .flex()
         .flex_col()
         .gap(px(18.))
+        .child(ended(&theme))
         .child(heading)
         .when_some(installer.dashboard.band(), |main, band| {
             main.child(update_band(band, installer.dashboard.replacing(), &theme, cx))
@@ -158,14 +164,25 @@ pub(super) fn render(installer: &Installer, cx: &Context<Installer>) -> AnyEleme
         .flex_col()
         .child(band)
         .child(main)
-        .child(add_dialog(
-            installer,
-            "マシンを足す",
-            "足せるのは、この機器から一度 SSH で接続したことのあるマシンだけです。足したあと、表の「インストール」で入れます。",
-            &theme,
-            cx,
-        ))
+        .child(add_dialog(installer, &theme, cx))
         .into_any_element()
+}
+
+/// That no version comes after this one, and where its work goes on.
+fn ended(theme: &Theme) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(14.))
+        .px(px(16.))
+        .py(px(12.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface)
+        .child(div().flex_1().min_w_0().child(canary::DASHBOARD))
+        .child(open_page(ButtonVariant::Outline, ButtonSize::Sm, theme.text_primary))
 }
 
 /// The installer's new release, in the band at the top: 「更新する」, that it is made ready, or 「開く」 where the
@@ -221,7 +238,7 @@ fn installer_release(installer: &Installer, new: &NewInstaller, theme: &Theme, c
 /// What is above the table once the latest releases are read: what is out and 「n つを更新する」, the updates as they
 /// go, or how they ended. With `waits`, nothing is there to press: the installer is about to end.
 fn update_band(band: Band, waits: bool, theme: &Theme, cx: &Context<Installer>) -> AnyElement {
-    let frame = || div().flex().items_center().rounded(px(12.)).border_1();
+    let frame = || div().flex_none().flex().items_center().rounded(px(12.)).border_1();
     match band {
         Band::Available { text, count, reopens } => frame()
             .gap(px(14.))
@@ -500,4 +517,78 @@ fn cell(row: RowId, column: Column, cell: &Cell, waits: bool, theme: &Theme, cx:
             .into_any_element(),
         Cell::Unavailable => div().text_color(theme.text_muted).child("—").into_any_element(),
     }
+}
+
+/// A line under a row's system.
+fn note(line: &Line, theme: &Theme) -> Div {
+    let color = match line.tone {
+        Tone::Muted => theme.text_muted,
+        Tone::Success => theme::success(),
+        Tone::Warning => theme::warning(),
+        Tone::Error => theme.destructive,
+    };
+    div().text_size(px(13.)).text_color(color).child(line.text.clone())
+}
+
+/// 「マシンを足す」: the dialog that adds an SSH destination. Drawn while it is closed too, as egpui's dialog asks.
+fn add_dialog(installer: &Installer, theme: &Theme, cx: &Context<Installer>) -> Dialog {
+    let add = &installer.add;
+    Dialog::new("add")
+        .open(add.open)
+        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+            if !*open {
+                this.close_add(cx);
+            }
+        }))
+        .w(px(480.))
+        .p(px(24.))
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .bg(theme.surface_raised)
+        .border_1()
+        .border_color(theme.border)
+        .rounded(px(16.))
+        .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child("マシンを足す"))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("SSH の行き先"),
+                )
+                .child(Input::new(&add.input).error(add.error.is_some())),
+        )
+        .when_some(add.error.clone(), |dialog, error| {
+            dialog.child(div().text_size(px(13.)).text_color(theme::warning()).child(error))
+        })
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(theme.text_secondary)
+                .child("足せるのは、この機器から一度 SSH で接続したことのあるマシンだけです。足したあと、表の「インストール」で入れます。"),
+        )
+        .child(
+            div()
+                .mt(px(4.))
+                .flex()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    Button::new("add-cancel")
+                        .label("やめる")
+                        .variant(ButtonVariant::Ghost)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_add(cx))),
+                )
+                .child(
+                    Button::new("add-submit")
+                        .label("足す")
+                        .loading(add.checking)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit_add(cx))),
+                ),
+        )
 }

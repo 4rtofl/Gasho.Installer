@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Gasho's installer: one window ([`ui`]), drawn with egpui's components in Gasho.GPUI's colors ([`theme`]), over
-//! the library's first run (`gasho_installer`).
+//! the library (`gasho_installer`).
 //!
 //!   gasho-installer              opens the window
 //!   gasho-installer --version    prints `gasho-installer <version>` (scripts/native.ts checks a build by it)

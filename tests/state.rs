@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! 完了の条件 1: the first open shows 0 (the title), and once 「完了」 of 4 is pressed, an open after it shows the
-//! dashboard, with the machines the first run reached. Also what the installer writes for Gasho.GPUI, which keeps the
+//! 4rtofl/Gasho.Installer#64's 完了の条件 1 and 2: the first open shows how Gasho Canary goes in, and one on a computer
+//! where 「完了」 of the steps was pressed, in an installer before this one, shows the dashboard with the machines it
+//! kept. Also what the installer writes for Gasho.GPUI, which keeps the
 //! settings gpui.json had.
 
 mod common;
@@ -16,9 +17,9 @@ use gasho_installer::flow::Screen;
 use gasho_installer::state::{self, Registration};
 
 #[test]
-fn the_first_open_shows_the_title_and_one_after_done_the_dashboard() {
+fn the_first_open_shows_the_guide_and_one_after_done_the_dashboard() {
     let path = common::folder("first-run").join("gasho").join("installer.json");
-    assert_eq!(Screen::first(&state::load(&path).unwrap()), Screen::Title);
+    assert_eq!(Screen::first(&state::load(&path).unwrap()), Screen::Guide);
 
     state::finish(&path, vec!["studio".into(), "gpu-box".into()], Some("studio".into())).unwrap();
 

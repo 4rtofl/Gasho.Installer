@@ -17,7 +17,7 @@ SPDX-License-Identifier: MPL-2.0
   - darwin-arm64（macos-15）：`Gasho Installer.app` にし、Developer ID で署名し、公証して ticket を staple し、`ditto` で zip にします。zip を開き直して、`codesign --verify`・`stapler validate`・`spctl --assess` で確かめます
   - linux-x64：ランナーの上の `ubuntu:22.04` のコンテナーで組みます（`scripts/linux-deps.sh`）。要る glibc が 2.35 以下であることを `objdump -T` で確かめます
   - windows-x64（windows-latest）：C のランタイムを中に入れて（`crt-static`）組みます。署名はしません（Gasho.GPUI と同じ。4rtofl/Gasho.Epic#998）
-- `scripts/pack.ts` が `dist/release/` に、[development.md の「入れ方」](development.md#入れ方)の 3 つのアーカイブと `manifest.json`（版と、ファイルごとの名前・SHA-256・大きさ）を作り、`scripts/check-release.ts` が中身を確かめます
+- `scripts/pack.ts` が `dist/release/` に、[development.md の「配布したファイル」](development.md#配布したファイル)の 3 つのアーカイブと `manifest.json`（版と、ファイルごとの名前・SHA-256・大きさ）を作り、`scripts/check-release.ts` が中身を確かめます
 - `scripts/open.ts` が、それぞれのアーカイブを、その OS のランナーで人と同じように展開して開き、ウィンドウが開くことを確かめます（`open (<machine>)`。Linux は Xvfb の画面と、Mesa のソフトウェアの描画で）。開かなければ公開しません
 - 続けて `scripts/self-update.ts` が、同じランナーで、インストーラーに自分を置き換えさせます。新しい版が元の場所で開くことと、開かない版のときに前の版に戻ることを確かめます。失敗すると公開しません
 - アーカイブには provenance（artifact attestations）を付けます
