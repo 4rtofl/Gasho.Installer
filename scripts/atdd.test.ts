@@ -266,6 +266,13 @@ describe("Red–Green", { concurrency: 4 }, () => {
   test("3: a test that still fails after the source is not a success", async () => {
     notRed(await atdd(pull(nodeTests(POSITIVE, LARGE), nodeSource("positive(n) && n <= 20")).repo, scripts), "実装後も失敗");
   });
+  test("3: a describe is not counted as a test, and without a test in it there is none", async () => {
+    const two = await atdd(pull(nodeTests(POSITIVE, LARGE)).repo, scripts);
+    assert.match(two.red.text, /通常の試験.*（2 件が成功/, two.text);
+    const none = await atdd(pull(nodeTests(`\ndescribe("fits", () => {});\n`)).repo, scripts);
+    notRed(none, "試験が 0 件");
+    assert.match(none.mutation.result, /^\*\*対象外\*\*.*通常の試験/, none.text);
+  });
   test("3: the tests see nothing of the run of GitHub Actions", async () => {
     const SEES = `
 test("sees", () => {
