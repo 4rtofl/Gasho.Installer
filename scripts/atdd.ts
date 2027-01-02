@@ -675,7 +675,17 @@ function mutantsOf(pull: Pull, file: string): Mutant[] {
   return found;
 }
 
-const rank = (m: Mutant): number => OPERATORS.findIndex((o) => m.from in o);
+/** The mutants to try: by the order of OPERATORS, and of a kind there are too many of, some from all over the change. */
+function chosen(mutants: Mutant[]): Mutant[] {
+  const out: Mutant[] = [];
+  for (const operators of OPERATORS) {
+    const kind = mutants.filter((m) => m.from in operators);
+    const room = MAX_MUTANTS - out.length;
+    if (kind.length <= room) out.push(...kind);
+    else for (let i = 0; i < room; i++) out.push(kind[room === 1 ? 0 : Math.round((i * (kind.length - 1)) / (room - 1))]);
+  }
+  return out;
+}
 
 // ---- the report ----
 
@@ -792,7 +802,7 @@ async function mutate(kind: Kind, pull: Pull, platform: string, green: Suite, wo
   const foreign = sources.filter((f) => !languageOf(f));
   const notes = foreign.map((f) => `未対応環境：${code(f)}（変異にできるのは ${kind === RUST ? "Rust" : "TypeScript"} だけ）`);
   const candidates = sources.flatMap((f) => mutantsOf(pull, f));
-  const mine = candidates.filter((m) => m.platforms[0] === platform).sort((a, b) => rank(a) - rank(b));
+  const mine = candidates.filter((m) => m.platforms[0] === platform);
   const unbuilt = candidates.filter((m) => !m.platforms.includes(platform));
   const elsewhere = candidates.length - mine.length - unbuilt.length;
   if (elsewhere) notes.push(`ほかの OS の job で試す候補：${elsewhere} 件（同じ変異は 1 つの OS だけで試す）`);
@@ -803,7 +813,7 @@ async function mutate(kind: Kind, pull: Pull, platform: string, green: Suite, wo
     if (result in counts) counts[result]++;
     rows.push([code(`${m.file}:${m.line}`), `${code(m.from)} → ${code(m.to)}`, result, why, took]);
   };
-  const tried = mine.slice(0, MAX_MUTANTS);
+  const tried = chosen(mine);
   if (tried.length) work.checkout(pull.head);
   for (const m of tried) {
     if (clock.left() <= 0) {
@@ -827,7 +837,7 @@ async function mutate(kind: Kind, pull: Pull, platform: string, green: Suite, wo
   for (const m of unbuilt) row(m, "未対応環境", `${platform} ではコンパイルされない（${m.platforms[0] ? `${m.platforms[0]} の job で試す` : "どの OS でも"}）`);
   const columns = ["場所", "変異", "結果", "理由", "所要時間"];
   if (tried.length) {
-    notes.unshift(`候補 ${mine.length} 件のうち、試した ${tried.length} 件（上限 ${MAX_MUTANTS} 件。境界の比較を先に試す）`);
+    notes.unshift(`候補 ${mine.length} 件のうち、試した ${tried.length} 件（上限 ${MAX_MUTANTS} 件。境界の比較を先に、変更の全体から選ぶ）`);
     return part(Object.entries(counts).map(([k, n]) => `${k} ${n}`).join("・"), "", [...list(notes), ...table(columns, rows)]);
   }
   const lines = [...list(notes), ...table(columns, rows)];
