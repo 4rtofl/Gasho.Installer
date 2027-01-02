@@ -2,33 +2,29 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-//! The window: the title (0, [`title`]) and the steps 1 to 4 ([`steps`]), drawn from the library's [`Flow`], then the
-//! dashboard ([`dashboard`]), drawn from its [`Dashboard`]. The work a press starts runs on the background executor's
-//! threads, one job each, and its end goes back to the flow or the dashboard.
+//! The window: how Gasho Canary goes in ([`guide`]), or, where the installer was used before its last version, the
+//! dashboard ([`dashboard`]), drawn from the library's [`Dashboard`]. The work a press starts runs on the background
+//! executor's threads, one job each, and its end goes back to the dashboard.
 //!
 //! The window does none of that work itself: what is fetched, checked and unpacked is the library's to do, where the
 //! tests see it. An archive unpacked here would go around the check against its manifest
 //! ([`gasho_installer::release`]).
 
 mod dashboard;
-mod steps;
-mod title;
+mod guide;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use egpui::{ActiveTheme, TextInput, TextInputEvent};
 use gasho_installer::dashboard::{self as table, Column, Dashboard};
-use gasho_installer::flow::{Action, Flow, Job, RowId, Screen, Step};
+use gasho_installer::flow::{RowId, Screen};
 use gasho_installer::hosts::{self, AddError, Destination};
-use gasho_installer::install::{self, Ended};
+use gasho_installer::install;
 use gasho_installer::ssh::Ssh;
-use gasho_installer::system::System;
+use gasho_installer::system::{Os, System};
 use gasho_installer::{state, terminal};
-use gpui::{Context, Div, Entity, FocusHandle, Image, ImageFormat, Render, Window, div, prelude::*, px, relative};
+use gpui::{Context, Div, Entity, FocusHandle, Render, Window, div, prelude::*, px, relative};
 
-/// Gasho.GPUI's home, with a sample session: what step 3 shows.
-const GPUI_HOME: &[u8] = include_bytes!("../assets/gpui-home.png");
 /// Gasho's logo, as Gasho.GPUI's sidebar has it.
 const HANDS: &str = "\u{1F64F}";
 /// The size of the logo's glyph, as a part of the logo's box: an emoji font draws a little inside its em.
@@ -37,7 +33,8 @@ const GLYPH: f32 = 0.86;
 pub struct Installer {
     focus: FocusHandle,
     screen: Screen,
-    flow: Flow,
+    /// This computer's.
+    os: Os,
     dashboard: Dashboard,
     ssh: Ssh,
     /// The file that keeps whether the first run is done and the dashboard's machines, when its place is known.
@@ -46,15 +43,10 @@ pub struct Installer {
     kept: (Vec<String>, Option<String>),
     /// What went wrong that no row shows.
     notice: Option<String>,
-    /// Whether the SSH destinations are still being read.
-    listing: bool,
     add: Add,
-    /// The title's animation plays from its start each time this changes.
-    title_play: usize,
-    gpui_home: Arc<Image>,
 }
 
-/// 「サーバーを足す」 of step 1, and 「マシンを足す」 of the dashboard.
+/// 「マシンを足す」 of the dashboard.
 struct Add {
     open: bool,
     input: Entity<TextInput>,
@@ -105,126 +97,23 @@ impl Installer {
         let mut installer = Installer {
             focus,
             screen: Screen::first(&loaded),
-            flow: Flow::new(here.clone()),
+            os: here.os.clone(),
             dashboard: Dashboard::new(here, loaded.hub.clone()),
             ssh: Ssh::default(),
             saved,
             kept: (loaded.machines.clone(), loaded.hub.clone()),
             notice: not_updated.or(notice),
-            listing: true,
             add: Add {
                 open: false,
                 input,
                 error: None,
                 checking: false,
             },
-            title_play: 0,
-            gpui_home: Arc::new(Image::from_bytes(ImageFormat::Png, GPUI_HOME.to_vec())),
         };
         if installer.screen == Screen::Dashboard {
             installer.open_dashboard(loaded.machines, cx);
-        } else {
-            installer.list(cx);
         }
         installer
-    }
-
-    /// Reads the destinations of `~/.ssh/config` and known_hosts that ssh has connected to.
-    fn list(&mut self, cx: &mut Context<Self>) {
-        let ssh = self.ssh.clone();
-        let work = cx.background_executor().spawn(async move {
-            match hosts::home() {
-                Some(home) => hosts::list(&ssh, &home),
-                None => Vec::new(),
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let found = work.await;
-            this.update(cx, |this, cx| {
-                this.listing = false;
-                for destination in found {
-                    this.flow.add(destination);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Runs `job`, and the jobs its end starts.
-    fn start(&mut self, job: Option<Job>, cx: &mut Context<Self>) {
-        let Some(job) = job else {
-            return;
-        };
-        let ssh = self.ssh.clone();
-        let running = job.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { install::run(&ssh, &running) });
-        cx.spawn(async move |this, cx| {
-            let ended = work.await;
-            this.update(cx, |this, cx| this.ended(&job, ended, cx)).ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn ended(&mut self, job: &Job, ended: Ended, cx: &mut Context<Self>) {
-        match (job, ended) {
-            (Job::Probe { machine, .. }, Ended::Probed(result)) => self.flow.probed(*machine, result),
-            (_, Ended::Finished(result)) => {
-                for next in self.flow.finished(job, result) {
-                    self.start(Some(next), cx);
-                }
-            }
-            (_, Ended::Probed(_)) => {}
-        }
-        cx.notify();
-    }
-
-    /// The button of a row of `step`.
-    fn press(&mut self, step: Step, row: RowId, cx: &mut Context<Self>) {
-        let action = self.flow.rows(step).into_iter().find(|r| r.id == row).map(|r| r.action);
-        let job = match (action, row) {
-            (Some(Action::Connect), RowId::Machine(machine)) => self.flow.connect(machine),
-            _ => self.flow.install(step, row),
-        };
-        self.start(job, cx);
-    }
-
-    fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
-        self.screen = screen;
-        cx.notify();
-    }
-
-    fn back(&mut self, step: Step, cx: &mut Context<Self>) {
-        self.go(step.previous().map_or(Screen::Title, Screen::Step), cx);
-    }
-
-    /// 「次へ」, and 「完了」 on step 4, which keeps that the first run is done, with the machines it reached, and opens
-    /// the dashboard.
-    fn next(&mut self, step: Step, cx: &mut Context<Self>) {
-        if !self.flow.ready(step) {
-            return;
-        }
-        match step.next() {
-            Some(next) => self.go(Screen::Step(next), cx),
-            None => {
-                let machines = self.flow.reached();
-                // gasho-hub on this computer is not kept: the dashboard finds it reading this computer.
-                let hub = self.flow.hub().and_then(|hub| hub.name().map(str::to_owned));
-                if let Some(path) = &self.saved
-                    && let Err(e) = state::finish(path, machines.clone(), hub.clone())
-                {
-                    self.notice = Some(format!("{} に書けませんでした: {e}", path.display()));
-                }
-                self.kept = (machines.clone(), hub.clone());
-                self.dashboard = Dashboard::new(self.flow.here.clone(), hub);
-                self.go(Screen::Dashboard, cx);
-                self.open_dashboard(machines, cx);
-            }
-        }
     }
 
     /// Fills the dashboard with this computer and `machines`, and reads each. Where each name connects is ssh's to say
@@ -372,22 +261,16 @@ impl Installer {
 
     fn checked(&mut self, checked: Result<Destination, AddError>, cx: &mut Context<Self>) {
         self.add.checking = false;
-        let on_dashboard = self.screen == Screen::Dashboard;
         match checked {
-            Ok(destination) if on_dashboard => {
+            Ok(destination) => {
                 let row = self.dashboard.add(destination);
                 self.keep();
                 self.add.open = false;
                 let job = self.dashboard.read(row);
                 self.run_some(job, cx);
             }
-            Ok(destination) => {
-                self.flow.add(destination);
-                self.add.open = false;
-            }
             Err(AddError::Empty) => {}
-            Err(error) if on_dashboard => self.add.error = Some(table::add_error(&error)),
-            Err(error) => self.add.error = Some(error.to_string()),
+            Err(error) => self.add.error = Some(table::add_error(&error)),
         }
         cx.notify();
     }
@@ -429,11 +312,10 @@ fn logo(size: f32, apart: f32) -> Div {
 }
 
 impl Render for Installer {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let page = match self.screen {
-            Screen::Title => title::render(self, window, cx),
-            Screen::Step(step) => steps::render(self, step, cx),
+            Screen::Guide => guide::render(self, cx),
             Screen::Dashboard => dashboard::render(self, cx),
         };
         // The font and the line height egpui's components inherit, as a browser's page gives EasyUI's.
