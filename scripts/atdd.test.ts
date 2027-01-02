@@ -310,6 +310,13 @@ describe("mutation", { concurrency: 4 }, () => {
     assert.equal(report.mutation.rows.length, 2, report.text);
     for (const row of report.mutation.rows) assert.equal(row[0], "<code>scripts/limit.ts:6</code>", report.text);
   });
+  test("5: the lines right above and below the one that changed are not mutated", async () => {
+    const lines = (limit: number) => `${BEFORE}\n${[1, limit, 3].map((n, i) => `export const over${i} = (n: number) => n > ${n};\n`).join("")}`;
+    const repo = new Repo({ "scripts/limit.ts": lines(0), [TEST]: nodeTests(POSITIVE) });
+    repo.commit({ "scripts/limit.ts": lines(2) });
+    const report = await atdd(repo, scripts);
+    assert.deepEqual(report.mutation.rows.map((r) => r[0]), ["<code>scripts/limit.ts:10</code>"], report.text);
+  });
   test("5: of six mutants five are tried, and the report says so", async () => {
     const six = nodeSource("positive(n) && n <= 10").replace("  return n > 0;\n}\n", "  return n > 0;\n}\n\nexport const inside = (n: number) => n >= 1 && n <= 9 && n !== 5;\n");
     const report = await atdd(pull(nodeTests(POSITIVE, LARGE), six).repo, scripts);
