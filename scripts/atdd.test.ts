@@ -316,6 +316,17 @@ describe("mutation", { concurrency: 4 }, () => {
     assert.equal(report.mutation.rows.length, 5, report.text);
     assert.match(report.mutation.text, /候補 7 件.*試した 5 件.*上限 5 件/, report.text);
   });
+  test("5: the mutants tried are spread over what changed, not the first of it", async () => {
+    const many = `${AFTER}\n${Array.from({ length: 11 }, (_, i) => `export const over${i} = (n: number) => n > ${i};\n`).join("")}`;
+    const report = await atdd(pull(nodeTests(POSITIVE, LARGE), many).repo, scripts);
+    // 12 comparisons: the one of fits, on line 6, and those of lines 9 to 19.
+    assert.deepEqual(report.mutation.rows.map((r) => Number(/:(\d+)</.exec(r[0])?.[1])), [6, 11, 14, 16, 19], report.text);
+  });
+  test("5: an operator beside a comment or a string is found, and one in them is not", async () => {
+    const beside = nodeSource("positive(n) && /* 1 < 2 */n <= 10 && `${n}` !== \" > \"");
+    const report = await atdd(pull(nodeTests(POSITIVE, LARGE), beside).repo, scripts);
+    assert.deepEqual(report.mutation.rows.map((r) => r[1].slice(0, r[1].indexOf(" "))), [LE, "!==", "&amp;&amp;", "&amp;&amp;"].map((o) => `<code>${o}</code>`), report.text);
+  });
   test("5: a mutant that cannot be loaded is not detected", async () => {
     const guarded = `${AFTER}\nif (!fits(10)) throw new Error("bad limit");\n`;
     const report = await atdd(pull(nodeTests(POSITIVE, LARGE), guarded).repo, scripts);
